@@ -756,19 +756,6 @@ def main() -> None:
                                      f"Replay: base below drawn on <b>{replay.deficiency_days} of {replay.n_days} "
                                      f"days</b>. Worst 5-day margin call {fmt_millions(replay.max_5d_vm_outflow)}."))
                 render_briefing(findings)
-            with panel("mix"):
-                section_head("Eligible collateral", f"Total {fmt_millions(bb.final_borrowing_base)}")
-                mix = pd.DataFrame(
-                    [{"Component": i.name, "Eligible": i.eligible_collateral / money_divisor(),
-                      "Share": i.eligible_collateral / bb.final_borrowing_base * 100 if bb.final_borrowing_base else 0.0}
-                     for i in bb.inventory_items]
-                    + [{"Component": "Receivables (after cap)", "Eligible": bb.final_eligible_receivables / money_divisor(),
-                        "Share": bb.final_eligible_receivables / bb.final_borrowing_base * 100
-                        if bb.final_borrowing_base else 0.0}]
-                )
-                st.dataframe(mix, width="stretch", hide_index=True,
-                             column_config={"Eligible": _money_column("Eligible"),
-                                            "Share": st.column_config.NumberColumn("Share", format="%.1f%%")})
         render_overview_projection(positions, receivables, market.snapshot, terms, margin_settings,
                                    market.prices_df, inputs, stress.shocks_map)
         with panel("comparison"):
@@ -776,18 +763,36 @@ def main() -> None:
                          "Baseline, active scenario and a saved alternative, computed with the same engine and "
                          f"conventions ({MODEL_LABELS[model_mode].lower()} model).")
             render_comparison(comparison)
-            b1, b2, _ = st.columns([1, 1, 2])
+            b1, b2, _ = st.columns([1, 1, 1.6])
             with b1:
                 st.button("Save active as alternative", on_click=save_active_as_alternative, width="stretch",
                           key="save_alt_btn")
             with b2:
-                st.button("Reset alternative to worst parallel shock", on_click=clear_alternative, width="stretch",
-                          key="clear_alt_btn", disabled="compare_alt" not in ss)
-        with panel("drivers"):
-            section_head("Risk drivers and responses",
-                         "One change at a time against the active scenario's net liquidity buffer"
-                         + (" (advanced model)." if advanced else " (legacy model)."))
-            render_steps_table(sensitivities)
+                st.button("Reset alternative", on_click=clear_alternative, width="stretch",
+                          key="clear_alt_btn", disabled="compare_alt" not in ss,
+                          help="Set the alternative back to the worst parallel shock in the sweep.")
+        col_mix, col_drv = st.columns([1, 1.5], gap="medium")
+        with col_mix:
+            with panel("mix"):
+                section_head("Eligible collateral",
+                             f"Total {fmt_millions(bb.final_borrowing_base)}. Receivables after the single-buyer cap.")
+                mix = pd.DataFrame(
+                    [{"Component": i.name, "Eligible": i.eligible_collateral / money_divisor(),
+                      "Share": i.eligible_collateral / bb.final_borrowing_base * 100 if bb.final_borrowing_base else 0.0}
+                     for i in bb.inventory_items]
+                    + [{"Component": "Receivables", "Eligible": bb.final_eligible_receivables / money_divisor(),
+                        "Share": bb.final_eligible_receivables / bb.final_borrowing_base * 100
+                        if bb.final_borrowing_base else 0.0}]
+                )
+                st.dataframe(mix, width="stretch", height="content", hide_index=True,
+                             column_config={"Eligible": _money_column("Eligible"),
+                                            "Share": st.column_config.NumberColumn("Share", format="%.1f%%")})
+        with col_drv:
+            with panel("drivers"):
+                section_head("Risk drivers and responses",
+                             "One change at a time against the active scenario's net liquidity buffer"
+                             + (" (advanced model)." if advanced else " (legacy model)."))
+                render_steps_table(sensitivities)
 
     with tab_cert:
         col_main, col_side = st.columns([1.8, 1], gap="medium")
@@ -828,19 +833,23 @@ def main() -> None:
         haircut_methodology_expander()
 
     with tab_ar:
-        col_chart, col_side = st.columns([2.1, 1], gap="medium")
+        col_chart, col_side = st.columns([1.75, 1], gap="medium")
         with col_chart:
             chart(build_receivables_concentration_chart(bb), "chart_ar", "Concentration by buyer",
-                  "Eligible receivables before and after the single-buyer cap. Amber bars are capped.")
+                  "Eligible receivables before and after the single-buyer cap. Amber bars are capped; "
+                  "the dashed line is the cap.")
         with col_side:
             with panel("tiers"):
-                section_head("Cap tier sensitivity", "Borrowing base re-solved at each cap tier.")
+                section_head("Cap tier sensitivity",
+                             f"Borrowing base re-solved at each cap tier, {money_unit()}.")
                 tier_df = pd.DataFrame(
                     [{"Tier": f"{t.cap_pct:.1%}", "Base": t.final_borrowing_base / money_divisor(),
                       "Cutback": t.total_cutback_dollars / money_divisor(), "Capped": t.capped_buyer_count} for t in tiers]
                 )
                 st.dataframe(tier_df, width="stretch", hide_index=True,
-                             column_config={"Base": _money_column("Base"), "Cutback": _money_column("Cutback")})
+                             column_config={"Base": st.column_config.NumberColumn("Base", format="%.2f"),
+                                            "Cutback": st.column_config.NumberColumn("Cutback", format="%.2f"),
+                                            "Capped": st.column_config.NumberColumn("Buyers capped", format="%d")})
             with panel("solver"):
                 section_head("Fixed-point solver check")
                 solver_audit_rows(bb)
@@ -1130,7 +1139,7 @@ def main() -> None:
         chart(build_hedge_frontier_chart(frontier), "chart_hedge", "Hedge ratio trade-off",
               "More hedging protects inventory value and the borrowing base in a fall, but adds variation margin "
               "calls in a rally. The liquidity-optimal ratio ignores price risk; read it against the lower panel.")
-        col_par, col_tab = st.columns([1.4, 1], gap="medium")
+        col_par, col_tab = st.columns([1, 1], gap="medium")
         with col_par:
             chart(build_pareto_chart(frontier), "chart_pareto", "Liquidity protection against price protection",
                   "Each point is a hedge ratio. Pareto-efficient ratios: no other ratio has both a better worst-case "
@@ -1150,10 +1159,11 @@ def main() -> None:
                     "Efficient": frontier.pareto_efficient,
                 })
                 obj = obj.rename(columns={"Hedge ratio": "Ratio", "Basis exposure": "Basis"})
-                st.dataframe(obj.iloc[::2], width="stretch", hide_index=True, height=420, column_config={
+                st.dataframe(obj.iloc[::2], width="stretch", height="content", hide_index=True, column_config={
                     "Ratio": st.column_config.NumberColumn(format="%.0f%%", width="small"),
                     "Efficient": st.column_config.CheckboxColumn(width="small"),
-                    **{c: st.column_config.NumberColumn(c, format="%+.2f" if c == "Worst buffer" else "%.2f")
+                    **{c: st.column_config.NumberColumn(c, format="%+.2f" if c == "Worst buffer" else "%.2f",
+                                                        width="small")
                        for c in ["Worst buffer", "Crash loss", "Margin need", "Basis"]}})
                 st.caption(f"Amounts in {money_unit()}. Every second ratio shown.")
         if advanced:

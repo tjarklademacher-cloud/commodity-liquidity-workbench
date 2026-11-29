@@ -14,7 +14,8 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from ui.theme import COLORS, STATUS, apply_institutional_layout, money_divisor
+from ui.charts import _bridge_range, horizontal_bridge
+from ui.theme import COLORS, FONT_MONO, STATUS, apply_institutional_layout, money_divisor, wrap_label
 
 BREACH = STATUS["breach"][0]
 HEALTHY = STATUS["healthy"][0]
@@ -81,15 +82,18 @@ def build_cash_flow_waterfall(ledger: pd.DataFrame, divisor: float | None = None
     vals = [float(_usd([ledger["cash"].iloc[0]], divisor)[0]), *[float(_usd([p[1]], divisor)[0]) for p in parts], None]
     measure = ["absolute", *["relative"] * len(parts), "total"]
     closing = float(_usd([ledger["cash"].iloc[-1]], divisor)[0])
-    text = [f"{v:,.2f}" if v is not None else f"{closing:,.2f}" for v in vals]
-    fig = go.Figure(go.Waterfall(x=labels, y=vals, measure=measure, text=text, textposition="outside",
-                                 increasing=dict(marker=dict(color=HEALTHY)),
-                                 decreasing=dict(marker=dict(color=BREACH)),
-                                 totals=dict(marker=dict(color=COLORS["accent"])),
-                                 connector=dict(line=dict(color=COLORS["border"], width=1)),
-                                 hovertemplate=f"%{{x}}: %{{y:,.2f}} {unit}<extra></extra>"))
-    apply_institutional_layout(fig, height=380, yaxis_title=unit)
-    fig.update_layout(showlegend=False)
+    text = [f"{v:+,.2f}" if m == "relative" else f"{(v if v is not None else closing):,.2f}"
+            for v, m in zip(vals, measure)]
+    fig = horizontal_bridge(labels, measure, vals, text, colors=(HEALTHY, BREACH, COLORS["accent"]),
+                            hover_text=[f"{t} {unit}" for t in text], name="Cash flow", axis_prefix="",
+                            xaxis_title=unit)
+    running, points = 0.0, []
+    for v, m in zip(vals, measure):
+        if v is None:
+            continue
+        running = v if m == "absolute" else running + v
+        points.append(running)
+    _bridge_range(fig, points + [closing])
     return fig
 
 
@@ -111,9 +115,10 @@ def build_distribution_chart(samples: Sequence[float], marker: float | None, xla
                                  hovertemplate="%{x:,.2f}: %{y} paths<extra></extra>"))
     if marker is not None:
         fig.add_vline(x=float(_usd([marker])[0]), line=dict(color=BREACH, dash="dash", width=1.5),
-                      annotation_text=marker_label, annotation_position="top")
+                      annotation_text=marker_label, annotation_position="top right",
+                      annotation_font=dict(size=11, color=BREACH))
     apply_institutional_layout(fig, height=320, yaxis_title="Paths", xaxis_title=xlabel)
-    fig.update_layout(showlegend=False, bargap=0.05)
+    fig.update_layout(showlegend=False, bargap=0.05, hovermode="closest", margin=dict(t=28))
     return fig
 
 
@@ -121,25 +126,32 @@ def build_sensitivity_bars(df: pd.DataFrame) -> go.Figure:
     y = df["assumption"].tolist()[::-1]
     x = _usd(df["min_liquidity"]).tolist()[::-1]
     colors = [BREACH if v < 0 else COLORS["accent"] for v in x]
-    fig = go.Figure(go.Bar(x=x, y=y, orientation="h", marker_color=colors, text=[f"{v:,.2f}" for v in x],
-                           textposition="inside", insidetextanchor="middle", textfont=dict(color="#FFFFFF"),
-                           hovertemplate="%{y}: %{x:,.2f} USD M<extra></extra>"))
+    fig = go.Figure(go.Bar(x=x, y=[wrap_label(v, 24) for v in y], orientation="h", marker_color=colors,
+                           text=[f"{v:,.2f}" for v in x], textposition="outside", cliponaxis=False,
+                           textfont=dict(color=COLORS["text"], size=11, family=FONT_MONO), customdata=y,
+                           hovertemplate="%{customdata}: %{x:,.2f} USD M<extra></extra>"))
     fig.add_vline(x=0, line=dict(color=COLORS["reference"], width=1))
-    apply_institutional_layout(fig, height=340, xaxis_title="Minimum available liquidity (USD M)")
-    fig.update_layout(showlegend=False, margin=dict(l=250, t=12))
-    fig.update_yaxes(automargin=True)
+    lo, hi = min([*x, 0.0]), max([*x, 0.0])
+    span = max(hi - lo, 1e-6)
+    apply_institutional_layout(fig, height=max(260, 60 + 44 * len(y)), xaxis_title="Minimum liquidity (USD M)")
+    fig.update_layout(showlegend=False, hovermode="closest", margin=dict(l=8, t=12))
+    fig.update_xaxes(range=[lo - span * (0.22 if lo < 0 else 0.0), hi + span * (0.22 if hi > 0 else 0.04)],
+                     showgrid=True, gridcolor=COLORS["grid"], showline=False)
+    fig.update_yaxes(automargin=True, showgrid=False, ticks="")
     return fig
 
 
 def build_exposure_chart(table: pd.DataFrame) -> go.Figure:
-    t = table.sort_values("exposure")
+    t = table.sort_values("exposure").assign(counterparty=lambda d: [wrap_label(n, 18) for n in d["counterparty"]])
     fig = go.Figure()
     fig.add_trace(go.Bar(y=t["counterparty"], x=_usd(t["uninsured"]), orientation="h", name="Uninsured",
                          marker_color=COLORS["accent"], hovertemplate="%{y}: %{x:,.2f} USD M<extra>Uninsured</extra>"))
     fig.add_trace(go.Bar(y=t["counterparty"], x=_usd(t["insured"]), orientation="h", name="Insured",
                          marker_color=COLORS["neutral_fill"], hovertemplate="%{y}: %{x:,.2f} USD M<extra>Insured</extra>"))
-    apply_institutional_layout(fig, height=60 + 34 * len(t), xaxis_title="Receivable exposure (USD M)")
-    fig.update_layout(barmode="stack", margin=dict(l=220))
+    apply_institutional_layout(fig, height=max(240, 90 + 34 * len(t)), xaxis_title="Exposure (USD M)")
+    fig.update_layout(barmode="stack", hovermode="closest", margin=dict(l=8, t=36))
+    fig.update_xaxes(showgrid=True, gridcolor=COLORS["grid"], showline=False)
+    fig.update_yaxes(automargin=True, showgrid=False, ticks="")
     return fig
 
 

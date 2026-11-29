@@ -455,25 +455,27 @@ def receivables_editor(baseline_df: pd.DataFrame, nonce: int) -> tuple[list[Rece
 def certificate_download_buttons(
     bb_result: BorrowingBaseResult, stress_result: StressScenarioResult, market: MarketLoadResult
 ) -> None:
-    col_csv, col_json = st.columns(2)
+    col_csv, col_json = st.columns(2, gap="small")
     stamp = market.as_of_date.replace("-", "")
     with col_csv:
         st.download_button(
-            "CSV certificate (USD)",
+            "Certificate CSV",
             data=build_bb_certificate_csv(bb_result, stress_result, market, HOUSE_NAME),
             file_name=f"borrowing_base_certificate_{stamp}.csv",
             mime="text/csv",
             width="stretch",
             key="dl_cert_csv",
+            help="Borrowing base certificate in USD, the model currency.",
         )
     with col_json:
         st.download_button(
-            "JSON certificate (USD)",
+            "Certificate JSON",
             data=build_bb_certificate_json(bb_result, stress_result, market, HOUSE_NAME),
             file_name=f"borrowing_base_certificate_{stamp}.json",
             mime="application/json",
             width="stretch",
             key="dl_cert_json",
+            help="Borrowing base certificate in USD, the model currency.",
         )
 
 

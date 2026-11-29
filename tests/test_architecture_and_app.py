@@ -106,8 +106,11 @@ def test_all_six_charts_serialize(market, baseline_bb, sweep, positions, receiva
         assert payload["data"], f"{name} has no traces"
     wf = figures["waterfall"].data[0]
     assert list(wf.measure) == ["absolute", "relative", "total", "relative", "relative", "relative", "relative", "total"]
-    assert wf.y[2] is None and wf.y[7] is None
+    assert wf.orientation == "h" and wf.x[2] is None and wf.x[7] is None
     assert wf.text[-1] == "$114.12M"
+    assert wf.textposition == "none"
+    assert "<b>$114.12M</b>" in [a.text for a in figures["waterfall"].layout.annotations]
+    assert all(t.orientation == "h" for t in figures["receivables"].data if t.type == "bar")
     for trace in figures["haircuts"].data:
         assert trace.orientation == "h"
     stacked = [sum(t.x[i] for t in figures["haircuts"].data) for i in range(4)]
@@ -137,6 +140,10 @@ def test_extended_charts_serialize(market, baseline_bb, sweep, positions, receiv
     profile = figures[0].data[0]
     assert list(profile.y) == pytest.approx([p.net_liquidity_buffer / 1e6 for p in sweep.points])
     assert len([sh for sh in figures[0].layout.shapes if sh.type == "rect"]) == 4
+    heat = figures[2]
+    assert heat.layout.yaxis.title.text == "Gold & copper shock (%)"
+    assert heat.layout.xaxis.title.text == "Lumber, cocoa, coffee & sugar shock (%)"
+    assert "Lumber, cocoa, coffee & sugar %{x:+.1f}%" in heat.data[0].hovertemplate
     for fig in figures:
         assert not fig.layout.title.text
 
@@ -297,8 +304,8 @@ def test_sources_uses_total_matches_net_buffer_with_margin_line(market, position
     assert stress.margin_line_draw > 0
     fig = build_active_shock_sources_uses_chart(stress, lined)
     trace = fig.data[0]
-    assert "Margin<br>line draw" in trace.x
+    assert "Margin line draw" in trace.y
     assert trace.textposition == "none"
-    bar_total = sum(v for v in trace.y if v is not None)
+    bar_total = sum(v for v in trace.x if v is not None)
     assert abs(bar_total - stress.net_liquidity_buffer / 1e6) < 1e-6
-    assert fig.layout.annotations[-1].text == trace.text[-1]
+    assert fig.layout.annotations[-1].text == f"<b>{trace.text[-1]}</b>"

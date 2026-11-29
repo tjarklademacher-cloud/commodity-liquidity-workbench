@@ -108,6 +108,15 @@ def bridge_label(label: str) -> str:
     return BRIDGE_LABELS.get(label, label)
 
 
+def wrap_label(name: str, width: int = 14) -> str:
+    """Break a long axis label into two balanced lines at a word boundary (Plotly line break)."""
+    words = name.split()
+    if len(name) <= width or len(words) < 2:
+        return name
+    best = min(range(1, len(words)), key=lambda k: abs(len(" ".join(words[:k])) - len(" ".join(words[k:]))))
+    return " ".join(words[:best]) + "<br>" + " ".join(words[best:])
+
+
 def regime_label(regime: LiquidityRegime | str) -> str:
     return REGIME_LABELS[LiquidityRegime(str(regime))]
 
@@ -142,10 +151,12 @@ def apply_institutional_layout(
                     itemclick="toggleothers"),
         bargap=0.28,
     )
+    # automargin lets Plotly grow a margin to fit tick labels and axis titles instead of clipping them.
     fig.update_xaxes(showgrid=False, zeroline=False, showline=True, linecolor=COLORS["border"], ticks="outside",
-                     tickcolor=COLORS["border"], ticklen=4, tickfont=dict(size=11, color=COLORS["muted"]))
+                     tickcolor=COLORS["border"], ticklen=4, tickfont=dict(size=11, color=COLORS["muted"]),
+                     automargin=True)
     fig.update_yaxes(showgrid=True, gridcolor=COLORS["grid"], zeroline=False, showline=False,
-                     tickfont=dict(size=11, color=COLORS["muted"]))
+                     tickfont=dict(size=11, color=COLORS["muted"]), automargin=True)
     if yaxis_title:
         fig.update_yaxes(title=dict(text=yaxis_title, font=dict(size=11, color=COLORS["muted"]), standoff=8))
     if xaxis_title:
@@ -159,82 +170,111 @@ def inject_custom_css() -> None:
     st.markdown(
         f"""
 <style>
-.block-container {{ padding-top: 3.25rem; padding-bottom: 2rem; max-width: 1480px; }}
+/* Page frame: narrower side padding so the 13 tabs fit without scrolling at common laptop widths. */
+.block-container {{ padding: 3rem 2rem 2.5rem 2rem; max-width: 1480px; }}
+@media (max-width: 900px) {{ .block-container {{ padding-left: 1rem; padding-right: 1rem; }} }}
 .num, .kpi .value, .ledger-num {{ font-family: {FONT_MONO}; font-variant-numeric: tabular-nums; }}
 [data-testid="stDataFrame"] {{ font-variant-numeric: tabular-nums; }}
+[data-testid="stMain"] [data-testid="stHorizontalBlock"] {{ gap: 1rem; }}
 
+/* Tabs: tighter spacing, and the tab bar stays in view while a long tab scrolls. */
+[data-testid="stTabs"] [role="tablist"] {{
+  gap: 6px; position: sticky; top: 3.75rem; z-index: 20; background: {c["canvas"]};
+}}
+
+/* Panels: one white surface per analytical block. Panels side by side in a row share the row height. */
 [class*="st-key-panel_"] {{
-  background: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 6px;
-  padding: 16px 16px 8px 16px;
+  background: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 8px; padding: 18px 20px;
 }}
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:last-child:has(> [class*="st-key-panel_"]) {{
+  flex: 1 1 auto;
+}}
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:last-child > [class*="st-key-panel_"] {{
+  height: 100%;
+}}
+[class*="st-key-panel_"] [data-testid="stPlotlyChart"] {{ margin-bottom: -6px; }}
 
-.app-header {{
-  display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap;
-  padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid {c["border"]};
-}}
-.app-header .title {{ font-size: 21px; font-weight: 600; color: {c["text"]}; line-height: 1.2; }}
-.app-header .subtitle {{ font-size: 13px; color: {c["text_secondary"]}; margin-top: 2px; }}
-.app-header .meta {{
-  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 16px;
-  font-size: 12px; color: {c["muted"]};
-}}
+/* Phones: the 17 x 17 heatmap has no room for cell values; colour, contour and hover carry them. */
+@media (max-width: 640px) {{ [class*="st-key-chart_heatmap"] .heatmap-label {{ display: none; }} }}
+
+[data-testid="stExpander"] details {{ border-radius: 8px; background: {c["surface"]}; }}
+[data-testid="stExpander"] summary {{ font-size: 13px; color: {c["text_secondary"]}; }}
+
+.app-header {{ padding-bottom: 14px; margin-bottom: 4px; border-bottom: 1px solid {c["border"]}; }}
+.app-header .title {{ font-size: 22px; font-weight: 600; color: {c["text"]}; line-height: 1.2;
+  letter-spacing: -0.01em; }}
+.app-header .subtitle {{ font-size: 13px; color: {c["text_secondary"]}; margin-top: 4px; }}
+.app-header .meta {{ display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font-size: 12px;
+  color: {c["muted"]}; }}
+.app-header .meta > span {{ white-space: nowrap; }}
 .app-header .meta span b {{ color: {c["text_secondary"]}; font-weight: 500; }}
 .dot {{ display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px;
   vertical-align: 1px; }}
 
+/* Verdict: the headline buffer gets a wide card; the four supporting metrics share the rest of the row.
+   Below 1320px the headline spans two rows beside a 2 x 2 grid, so no card is squeezed or left half empty. */
 .verdict {{
-  display: grid; grid-template-columns: minmax(300px, 1.6fr) repeat(4, minmax(150px, 1fr));
-  gap: 12px; margin-bottom: 16px;
+  display: grid; grid-template-columns: minmax(280px, 1.5fr) repeat(4, minmax(0, 1fr));
+  gap: 12px; margin: 4px 0 2px 0;
 }}
-@media (max-width: 1180px) {{
+@media (max-width: 1320px) {{
+  .verdict {{ grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr)); }}
+  .verdict .primary {{ grid-row: span 2; }}
+}}
+@media (max-width: 760px) {{
   .verdict {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-  .verdict .primary {{ grid-column: 1 / -1; }}
+  .verdict .primary {{ grid-column: 1 / -1; grid-row: auto; }}
 }}
-.kpi-row {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px;
-  margin-bottom: 16px; }}
-@media (max-width: 640px) {{ .verdict, .kpi-row {{ grid-template-columns: 1fr; }} }}
+.kpi-row {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 12px;
+  margin-bottom: 4px; }}
+@media (max-width: 480px) {{ .verdict, .kpi-row {{ grid-template-columns: 1fr; }} }}
 
+/* KPI cards are size containers: the number scales with the card, never with the window, so a figure never
+   breaks mid-number or runs into the neighbouring card (a two-part value wraps only at its spaces). */
 .kpi {{
-  background: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 6px; padding: 14px 16px;
+  container-type: inline-size; display: flex; flex-direction: column;
+  background: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 8px; padding: 14px 16px;
   min-width: 0;
 }}
-.kpi.primary {{ border-left-width: 3px; padding: 16px 20px; }}
+.kpi.primary {{ border-left-width: 4px; padding: 16px 20px; }}
 .kpi .eyebrow {{ font-size: 11px; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase;
-  color: {c["muted"]}; }}
-.kpi .value {{ font-size: clamp(18px, 1.55vw, 22px); font-weight: 500; color: {c["text"]}; margin-top: 6px;
-  line-height: 1.15; overflow-wrap: anywhere; }}
-.kpi.primary .value {{ font-size: clamp(24px, 2.1vw, 30px); }}
-.kpi .context {{ font-size: 12px; color: {c["text_secondary"]}; margin-top: 6px; line-height: 1.45; }}
-.kpi .kpi-top {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }}
+  color: {c["muted"]}; line-height: 1.35; min-width: 0; }}
+.kpi .value {{ font-size: clamp(16px, 12.5cqi, 23px); font-weight: 500; color: {c["text"]}; margin-top: 8px;
+  line-height: 1.2; overflow-wrap: normal; word-break: keep-all; letter-spacing: -0.01em; }}
+.kpi.primary .value {{ font-size: clamp(24px, 9cqi, 34px); }}
+.kpi .context {{ font-size: 12px; color: {c["text_secondary"]}; margin-top: 8px; line-height: 1.5; }}
+.kpi .kpi-top {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start;
+  gap: 4px 8px; }}
 .kpi .status {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px;
   border-radius: 4px; white-space: nowrap; flex-shrink: 0; }}
 
-.section-head {{ margin: 0 0 8px 0; }}
-.section-head .title {{ font-size: 15px; font-weight: 600; color: {c["text"]}; }}
-.section-head .sub {{ font-size: 12px; color: {c["muted"]}; margin-top: 2px; line-height: 1.45; }}
+.section-head {{ margin: 0 0 2px 0; }}
+.section-head .title {{ font-size: 15px; font-weight: 600; color: {c["text"]}; line-height: 1.3; }}
+.section-head .sub {{ font-size: 12.5px; color: {c["muted"]}; margin-top: 3px; line-height: 1.5;
+  max-width: 980px; }}
 
 .side-section {{
   font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: {c["muted"]};
-  border-top: 1px solid {c["border"]}; padding-top: 12px; margin: 16px 0 4px 0;
+  border-top: 1px solid {c["border"]}; padding-top: 14px; margin: 18px 0 4px 0;
 }}
 .side-section.first {{ border-top: none; padding-top: 0; margin-top: 0; }}
 
-.briefing-item {{ display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid {c["grid"]};
+.briefing-item {{ display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid {c["grid"]};
   font-size: 13px; line-height: 1.5; color: {c["text"]}; }}
-.briefing-item:first-child {{ border-top: none; padding-top: 0; }}
+.briefing-item:first-child {{ border-top: none; padding-top: 2px; }}
 .briefing-item .marker {{ width: 3px; border-radius: 2px; flex-shrink: 0; }}
 .briefing-item b {{ font-weight: 600; }}
 
-.audit-row {{ display: flex; justify-content: space-between; gap: 16px; padding: 6px 0;
+.audit-row {{ display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 7px 0;
   border-top: 1px solid {c["grid"]}; font-size: 13px; }}
-.audit-row:first-child {{ border-top: none; }}
-.audit-row .k {{ color: {c["text_secondary"]}; }}
-.audit-row .v {{ color: {c["text"]}; text-align: right; font-family: {FONT_MONO};
+.audit-row:first-child {{ border-top: none; padding-top: 2px; }}
+.audit-row .k {{ color: {c["text_secondary"]}; min-width: 0; }}
+.audit-row .v {{ color: {c["text"]}; text-align: right; font-family: {FONT_MONO}; white-space: nowrap;
   font-variant-numeric: tabular-nums; }}
-.audit-row .v.text {{ font-family: {FONT_SANS}; }}
+.audit-row .v.text {{ font-family: {FONT_SANS}; white-space: normal; }}
 .badge {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 4px;
-  font-family: {FONT_SANS}; }}
-.provenance {{ font-size: 12px; color: {c["muted"]}; margin: -4px 0 12px 0; }}
+  font-family: {FONT_SANS}; white-space: nowrap; }}
+.provenance {{ font-size: 12.5px; color: {c["muted"]}; margin: 0 0 4px 0; line-height: 1.5; }}
 .author {{ font-size: 12px; color: {c["text_secondary"]}; line-height: 1.5; }}
 .author .name {{ font-weight: 600; color: {c["text"]}; font-size: 13px; }}
 .author a {{ color: {c["accent_hover"]}; text-decoration: none; }}

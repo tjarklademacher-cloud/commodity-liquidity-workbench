@@ -100,7 +100,10 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python
 **Plotly 6/7**
 - `title=dict(text=..., font=dict(...))`; no `titlefont`/`titleside`; colors hex or `rgba(0-255, a)`.
 - No dual y-axes; use `make_subplots(rows=2, cols=1, shared_xaxes=True)`.
-- `go.Waterfall` totals take `y=None`; supply explicit `$M` text labels.
+- Bridges use `horizontal_bridge` in `ui/charts.py`: horizontal `go.Waterfall`, totals take `x=None`, values in a
+  fixed right-margin column so no line or bar can cut a digit. Long category names go on the y axis.
+- Let Plotly space ticks (`nticks`), never a fixed `dtick`, and keep `automargin` on: narrow panels must thin out
+  rather than overlap or clip.
 - Add `add_vrect(row=..., col=...)` shapes AFTER the subplot has a trace (empty subplots are skipped).
 
 **yfinance 1.x**
