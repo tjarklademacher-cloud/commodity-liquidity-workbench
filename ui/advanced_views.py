@@ -517,9 +517,9 @@ def render_steps_table(steps: Sequence[ReconciliationStep], total_label: str | N
                        ignore_index=True)
     unit = money_unit()
     st.dataframe(df, width="stretch", hide_index=True, column_config={
-        "Step": st.column_config.TextColumn(width="medium"),
-        "Net liquidity buffer": st.column_config.NumberColumn(f"Buffer ({unit})", format="%+.2f", width="small"),
-        "Change": st.column_config.NumberColumn("Change", format="%+.2f", width="small"),
+        "Step": st.column_config.TextColumn(),
+        "Net liquidity buffer": st.column_config.NumberColumn(f"Buffer ({unit})", format="%+.2f"),
+        "Change": st.column_config.NumberColumn("Change", format="%+.2f"),
     })
 
 
