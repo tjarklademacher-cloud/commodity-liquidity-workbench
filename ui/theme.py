@@ -189,13 +189,14 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; font-f
 
 /* Tabs: tighter spacing, and the tab bar stays in view while a long tab scrolls. */
 [data-testid="stTabs"] [role="tablist"] {{
-  gap: 4px; position: sticky; top: 3.75rem; z-index: 20; padding: 6px 0;
+  gap: 6px 4px; flex-wrap: wrap; position: sticky; top: 3.75rem; z-index: 20; padding: 6px 0;
   background: rgba(244, 246, 250, 0.88); backdrop-filter: saturate(180%) blur(8px);
   -webkit-backdrop-filter: saturate(180%) blur(8px);
 }}
 [data-testid="stTabs"] [role="tab"] {{
-  border-radius: 999px; padding: 6px 14px; height: auto; transition: background 140ms ease, color 140ms ease;
+  border-radius: 999px; padding: 6px 12px; height: auto; white-space: nowrap; transition: background 140ms ease, color 140ms ease;
 }}
+@media (max-width: 1400px) {{ [data-testid="stTabs"] [role="tab"] {{ padding: 5px 8px; }} }}
 [data-testid="stTabs"] [role="tab"]:hover {{ background: {c["accent_soft"]}; }}
 [data-testid="stTabs"] [role="tab"][aria-selected="true"] {{ background: {c["accent"]}; }}
 [data-testid="stTabs"] [role="tab"][aria-selected="true"] p {{ color: #FFFFFF; }}
@@ -248,6 +249,7 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; font-f
 .app-header .meta > span {{ white-space: nowrap; padding: 4px 10px; border-radius: 999px;
   background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.14); }}
 .app-header .meta span b {{ color: #FFFFFF; font-weight: 500; }}
+.app-header .dot {{ box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }}
 .dot {{ display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px;
   vertical-align: 1px; }}
 
@@ -259,7 +261,7 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; font-f
 }}
 @media (max-width: 1320px) {{
   .verdict {{ grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr)); }}
-  .verdict .primary {{ grid-row: span 2; }}
+  .verdict .primary {{ grid-row: span 2; justify-content: center; }}
 }}
 @media (max-width: 760px) {{
   .verdict {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
