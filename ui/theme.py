@@ -19,11 +19,11 @@ import streamlit as st
 from core.schemas import LiquidityRegime
 
 COLORS: dict[str, str] = {
-    "canvas": "#F6F7F9",
+    "canvas": "#F4F6FA",
     "surface": "#FFFFFF",
-    "sidebar": "#F0F2F5",
-    "border": "#E2E6EC",
-    "grid": "#ECEFF4",
+    "sidebar": "#EEF2F7",
+    "border": "#E3E8EF",
+    "grid": "#EEF1F6",
     "text": "#0F172A",
     "text_secondary": "#475569",
     "muted": "#5B6577",
@@ -33,6 +33,13 @@ COLORS: dict[str, str] = {
     "neutral_fill": "#CBD5E1",
     "neutral_light": "#E8ECF1",
     "reference": "#64748B",
+    "hero_start": "#0B2A3F",
+    "hero_end": "#1B4965",
+}
+
+SHADOW = {
+    "card": "0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.06)",
+    "raised": "0 4px 12px rgba(15, 23, 42, 0.08), 0 2px 4px rgba(15, 23, 42, 0.04)",
 }
 
 # Semantic risk states: (text colour, background colour). Use only where the model defines the state.
@@ -77,8 +84,8 @@ AUTHOR = {
     "repo": "https://github.com/tjarklademacher-cloud/commodity-liquidity-workbench",
 }
 
-FONT_SANS = "IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif"
-FONT_MONO = "IBM Plex Mono, SFMono-Regular, Menlo, Consolas, monospace"
+FONT_SANS = "Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif"
+FONT_MONO = "JetBrains Mono, SFMono-Regular, Menlo, Consolas, monospace"
 
 SPACE = {"xs": 4, "s": 8, "m": 12, "l": 16, "xl": 24, "xxl": 32}
 
@@ -144,8 +151,9 @@ def apply_institutional_layout(
         font=dict(family=FONT_SANS, size=12, color=COLORS["text_secondary"]),
         margin=dict(l=56, r=16, t=top, b=44),
         hovermode="x unified",
-        hoverlabel=dict(bgcolor=COLORS["surface"], bordercolor=COLORS["border"],
+        hoverlabel=dict(bgcolor=COLORS["surface"], bordercolor=COLORS["neutral_fill"],
                         font=dict(color=COLORS["text"], family=FONT_SANS, size=12)),
+        hoverdistance=24,
         legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="left", x=0.0,
                     bgcolor="rgba(0, 0, 0, 0)", font=dict(size=11, color=COLORS["text_secondary"]),
                     itemclick="toggleothers"),
@@ -154,7 +162,7 @@ def apply_institutional_layout(
     # automargin lets Plotly grow a margin to fit tick labels and axis titles instead of clipping them.
     fig.update_xaxes(showgrid=False, zeroline=False, showline=True, linecolor=COLORS["border"], ticks="outside",
                      tickcolor=COLORS["border"], ticklen=4, tickfont=dict(size=11, color=COLORS["muted"]),
-                     automargin=True)
+                     automargin=True, showspikes=False)
     fig.update_yaxes(showgrid=True, gridcolor=COLORS["grid"], zeroline=False, showline=False,
                      tickfont=dict(size=11, color=COLORS["muted"]), automargin=True)
     if yaxis_title:
@@ -167,11 +175,13 @@ def apply_institutional_layout(
 def inject_custom_css() -> None:
     """Minimal CSS for custom HTML elements and keyed panel containers. Widgets use the native theme."""
     c = COLORS
+    sh = SHADOW
     st.markdown(
         f"""
 <style>
 /* Page frame: narrower side padding so the 13 tabs fit without scrolling at common laptop widths. */
 .block-container {{ padding: 3rem 2rem 2.5rem 2rem; max-width: 1480px; }}
+html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01"; }}
 @media (max-width: 900px) {{ .block-container {{ padding-left: 1rem; padding-right: 1rem; }} }}
 .num, .kpi .value, .ledger-num {{ font-family: {FONT_MONO}; font-variant-numeric: tabular-nums; }}
 [data-testid="stDataFrame"] {{ font-variant-numeric: tabular-nums; }}
@@ -179,13 +189,26 @@ def inject_custom_css() -> None:
 
 /* Tabs: tighter spacing, and the tab bar stays in view while a long tab scrolls. */
 [data-testid="stTabs"] [role="tablist"] {{
-  gap: 6px; position: sticky; top: 3.75rem; z-index: 20; background: {c["canvas"]};
+  gap: 4px; position: sticky; top: 3.75rem; z-index: 20; padding: 6px 0;
+  background: rgba(244, 246, 250, 0.88); backdrop-filter: saturate(180%) blur(8px);
+  -webkit-backdrop-filter: saturate(180%) blur(8px);
+}}
+[data-testid="stTabs"] [role="tab"] {{
+  border-radius: 999px; padding: 6px 14px; height: auto; transition: background 140ms ease, color 140ms ease;
+}}
+[data-testid="stTabs"] [role="tab"]:hover {{ background: {c["accent_soft"]}; }}
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] {{ background: {c["accent"]}; }}
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] p {{ color: #FFFFFF; }}
+[data-testid="stTabs"] [data-baseweb="tab-highlight"], [data-testid="stTabs"] [data-baseweb="tab-border"] {{
+  display: none;
 }}
 
 /* Panels: one white surface per analytical block. Panels side by side in a row share the row height. */
 [class*="st-key-panel_"] {{
-  background: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 8px; padding: 18px 20px;
+  background: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 14px; padding: 20px 22px;
+  box-shadow: {sh["card"]}; transition: box-shadow 160ms ease;
 }}
+[class*="st-key-panel_"]:hover {{ box-shadow: {sh["raised"]}; }}
 [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:last-child:has(> [class*="st-key-panel_"]) {{
   flex: 1 1 auto;
 }}
@@ -197,17 +220,34 @@ def inject_custom_css() -> None:
 /* Phones: the 17 x 17 heatmap has no room for cell values; colour, contour and hover carry them. */
 @media (max-width: 640px) {{ [class*="st-key-chart_heatmap"] .heatmap-label {{ display: none; }} }}
 
-[data-testid="stExpander"] details {{ border-radius: 8px; background: {c["surface"]}; }}
+[data-testid="stExpander"] details {{ border-radius: 12px; background: {c["surface"]}; box-shadow: {sh["card"]}; }}
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"],
+[data-testid="stDownloadButton"] button {{ transition: transform 120ms ease, box-shadow 120ms ease; }}
+[data-testid="stBaseButton-primary"]:hover, [data-testid="stDownloadButton"] button:hover {{
+  transform: translateY(-1px); box-shadow: {sh["raised"]};
+}}
 [data-testid="stExpander"] summary {{ font-size: 13px; color: {c["text_secondary"]}; }}
 
-.app-header {{ padding-bottom: 14px; margin-bottom: 4px; border-bottom: 1px solid {c["border"]}; }}
-.app-header .title {{ font-size: 22px; font-weight: 600; color: {c["text"]}; line-height: 1.2;
-  letter-spacing: -0.01em; }}
-.app-header .subtitle {{ font-size: 13px; color: {c["text_secondary"]}; margin-top: 4px; }}
-.app-header .meta {{ display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font-size: 12px;
-  color: {c["muted"]}; }}
-.app-header .meta > span {{ white-space: nowrap; }}
-.app-header .meta span b {{ color: {c["text_secondary"]}; font-weight: 500; }}
+.app-header {{
+  position: relative; overflow: hidden; margin-bottom: 6px; padding: 26px 28px 22px 28px; border-radius: 16px;
+  background: linear-gradient(120deg, {c["hero_start"]} 0%, {c["hero_end"]} 62%, #2C6E91 100%);
+  box-shadow: {sh["raised"]};
+}}
+.app-header::after {{
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(600px 220px at 92% -20%, rgba(255, 255, 255, 0.14), transparent 70%),
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 0 / 100% 22px;
+}}
+.app-header .eyebrow {{ font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.62); margin-bottom: 6px; }}
+.app-header .title {{ font-size: 28px; font-weight: 650; color: #FFFFFF; line-height: 1.15;
+  letter-spacing: -0.02em; }}
+.app-header .subtitle {{ font-size: 13.5px; color: rgba(255, 255, 255, 0.78); margin-top: 6px; }}
+.app-header .meta {{ position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px;
+  font-size: 12px; color: rgba(255, 255, 255, 0.72); }}
+.app-header .meta > span {{ white-space: nowrap; padding: 4px 10px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.14); }}
+.app-header .meta span b {{ color: #FFFFFF; font-weight: 500; }}
 .dot {{ display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px;
   vertical-align: 1px; }}
 
@@ -233,23 +273,26 @@ def inject_custom_css() -> None:
    breaks mid-number or runs into the neighbouring card (a two-part value wraps only at its spaces). */
 .kpi {{
   container-type: inline-size; display: flex; flex-direction: column;
-  background: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 8px; padding: 14px 16px;
-  min-width: 0;
+  background: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 14px; padding: 16px 18px;
+  min-width: 0; box-shadow: {sh["card"]}; transition: transform 160ms ease, box-shadow 160ms ease;
 }}
-.kpi.primary {{ border-left-width: 4px; padding: 16px 20px; }}
+.kpi:hover {{ transform: translateY(-2px); box-shadow: {sh["raised"]}; }}
+.kpi.primary {{ border-left-width: 4px; padding: 18px 22px;
+  background: linear-gradient(180deg, {c["surface"]} 0%, #FAFBFD 100%); }}
 .kpi .eyebrow {{ font-size: 11px; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase;
   color: {c["muted"]}; line-height: 1.35; min-width: 0; }}
-.kpi .value {{ font-size: clamp(16px, 12.5cqi, 23px); font-weight: 500; color: {c["text"]}; margin-top: 8px;
+.kpi .value {{ font-size: clamp(16px, 12.5cqi, 24px); font-weight: 600; color: {c["text"]}; margin-top: 8px;
   line-height: 1.2; overflow-wrap: normal; word-break: keep-all; letter-spacing: -0.01em; }}
 .kpi.primary .value {{ font-size: clamp(24px, 9cqi, 34px); }}
 .kpi .context {{ font-size: 12px; color: {c["text_secondary"]}; margin-top: 8px; line-height: 1.5; }}
 .kpi .kpi-top {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start;
   gap: 4px 8px; }}
-.kpi .status {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px;
-  border-radius: 4px; white-space: nowrap; flex-shrink: 0; }}
+.kpi .status {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 9px;
+  border-radius: 999px; white-space: nowrap; flex-shrink: 0; }}
 
 .section-head {{ margin: 0 0 2px 0; }}
-.section-head .title {{ font-size: 15px; font-weight: 600; color: {c["text"]}; line-height: 1.3; }}
+.section-head .title {{ font-size: 15.5px; font-weight: 600; color: {c["text"]}; line-height: 1.3;
+  letter-spacing: -0.01em; }}
 .section-head .sub {{ font-size: 12.5px; color: {c["muted"]}; margin-top: 3px; line-height: 1.5;
   max-width: 980px; }}
 
@@ -272,7 +315,7 @@ def inject_custom_css() -> None:
 .audit-row .v {{ color: {c["text"]}; text-align: right; font-family: {FONT_MONO}; white-space: nowrap;
   font-variant-numeric: tabular-nums; }}
 .audit-row .v.text {{ font-family: {FONT_SANS}; white-space: normal; }}
-.badge {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 4px;
+.badge {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
   font-family: {FONT_SANS}; white-space: nowrap; }}
 .provenance {{ font-size: 12.5px; color: {c["muted"]}; margin: 0 0 4px 0; line-height: 1.5; }}
 .author {{ font-size: 12px; color: {c["text_secondary"]}; line-height: 1.5; }}
@@ -325,8 +368,43 @@ def money_unit() -> str:
     return f"{display_currency().code} M"
 
 
+# A soft halo in the surface colour behind chart text: grid lines, reference lines and traces stop short of the
+# glyphs instead of running through digits.
+TEXT_HALO = ("0 0 2px #FFFFFF, 0 0 3px #FFFFFF, 1px 1px 2px #FFFFFF, -1px -1px 2px #FFFFFF, "
+             "1px -1px 2px #FFFFFF, -1px 1px 2px #FFFFFF")
+_TOP_LEGEND_MIN_Y = 0.99
+
+
+def polish_figure(fig: go.Figure) -> go.Figure:
+    """Final pass before rendering, so no line, grid or legend can cut through a label.
+
+    - Text drawn in the plot area (annotations, scatter labels, bar labels outside the bar) gets a halo.
+    - Annotations with a background get an opaque chip so reference lines stop at the label edge.
+    - A horizontal legend at the top is anchored to the figure frame, so Plotly reserves room for every row it
+      wraps to instead of drawing the second row over the plot.
+    """
+    for ann in fig.layout.annotations:
+        ann.font.shadow = TEXT_HALO
+        if ann.bgcolor is not None:
+            ann.bgcolor = COLORS["surface"]
+            ann.borderpad = 2
+    for trace in fig.data:
+        kind = getattr(trace, "type", "")
+        if kind == "scatter" and trace.text is not None and "text" in (trace.mode or ""):
+            trace.textfont.shadow = TEXT_HALO
+        elif kind in ("bar", "waterfall") and trace.textposition in ("outside", "auto"):
+            trace.outsidetextfont.shadow = TEXT_HALO
+    legend = fig.layout.legend
+    if (fig.layout.showlegend is not False and legend.orientation == "h" and legend.yref in (None, "paper")
+            and (legend.y is None or legend.y >= _TOP_LEGEND_MIN_Y)):
+        fig.update_layout(legend=dict(yref="container", y=1.0, yanchor="top"))
+        fig.update_layout(margin=dict(t=max(fig.layout.margin.t or 0, 8)))
+    return fig
+
+
 def localize_figure(fig: go.Figure) -> go.Figure:
     """Swap the USD symbol and unit labels in a figure's text for the active reporting currency."""
+    polish_figure(fig)
     cur = display_currency()
     if cur.code == "USD":
         return fig

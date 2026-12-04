@@ -485,9 +485,14 @@ Light institutional theme, set natively in `.streamlit/config.toml` and mirrored
 - Commodity colours with line dashes: Gold `#9B8018` solid, Copper `#AA5C35` dash, Lumber `#386A52` dot,
   Cocoa `#6D4A3C` dashdot, Coffee `#3E2C23` longdash, Sugar `#7C8DA6` longdashdot; portfolio `#0F172A`;
   reference lines `#64748B` dashed.
-- Fonts: IBM Plex Sans (interface) and IBM Plex Mono (numbers), loaded via theme font URLs with system
-  fallbacks. Radius 6 px for panels, 4 px for buttons; 1 px borders; no shadows, gradients, glows, emojis,
-  animations or decorative icons.
+- Fonts: Inter (interface) and JetBrains Mono (numbers), loaded via theme font URLs with system fallbacks.
+  Radius 14 px for panels and cards, 10 px base, 8 px buttons; 1 px borders with the soft `SHADOW["card"]`
+  (raised on hover). One navy gradient hero band (`.app-header`); pill tabs; the page itself stays light.
+  No glows, emojis, keyframe animations or decorative icons.
+- Chart text never sits under a line: `polish_figure()` (called by `localize_figure`, or directly for
+  figures that are not localized) adds a surface-coloured halo to annotations and outside labels, makes
+  annotation chips opaque and anchors top legends to the figure frame so wrapped legend rows get room.
+  The heatmap's $0 frontier is drawn along cell edges (`_sign_boundary`), never through cell values.
 - Charts: one `apply_institutional_layout()`; titles live in the surrounding panel heading (`chart()` helper
   in `app.py`), never inside the figure; `st.plotly_chart(..., width="stretch", theme=None,
   config=PLOTLY_CONFIG)`; single y-axis per panel (use `make_subplots` rows, never dual axes); waterfall

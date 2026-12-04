@@ -35,8 +35,16 @@ from ui.cache import (
 )
 from ui.charts import build_liquidity_fan_chart
 from ui.components import provenance_note, render_kpi_row, section_head
-from ui.theme import PLOTLY_CONFIG, fmt_millions, fmt_pct, fmt_signed_millions, localize_figure, money_divisor, \
-    money_unit
+from ui.theme import (
+    PLOTLY_CONFIG,
+    fmt_millions,
+    fmt_pct,
+    fmt_signed_millions,
+    localize_figure,
+    money_divisor,
+    money_unit,
+    polish_figure,
+)
 from ui.treasury_charts import (
     build_case_liquidity_chart,
     build_case_price_chart,
@@ -272,7 +280,7 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
     with col_s2:
         with st.container(key="panel_tr_surv"):
             section_head("Liquidity survival", "Share of paths with no breach by each day.")
-            st.plotly_chart(build_survival_chart(m.survival_curve), width="stretch", theme=None, config=PLOTLY_CONFIG,
+            st.plotly_chart(polish_figure(build_survival_chart(m.survival_curve)), width="stretch", theme=None, config=PLOTLY_CONFIG,
                             key="chart_tr_surv")
     col_a, col_b = st.columns(2, gap="medium")
     with col_a:
@@ -543,13 +551,13 @@ def render_case_study_tab() -> None:
                      "at the storage site uses a synthetic mean-reverting basis and is shown only for variants with "
                      "basis risk.")
         basis = res["basis_path"] if "basis" in sel.lower() or "Combined" in sel else None
-        st.plotly_chart(build_case_price_chart(res["dates"], res["prices"], basis, res["ledgers"][sel]),
+        st.plotly_chart(polish_figure(build_case_price_chart(res["dates"], res["prices"], basis, res["ledgers"][sel])),
                         width="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_cs_price")
     with st.container(key="panel_cs_liq"):
         section_head("Unrestricted cash after same-day funding", "Below zero is an unfunded obligation.")
-        st.plotly_chart(build_case_liquidity_chart(res["dates"], res["ledgers"],
+        st.plotly_chart(polish_figure(build_case_liquidity_chart(res["dates"], res["ledgers"],
                                                    [CASE_VARIANTS[0], CASE_VARIANTS[2], CASE_VARIANTS[5],
-                                                    CASE_VARIANTS[6]]),
+                                                    CASE_VARIANTS[6]])),
                         width="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_cs_liq")
     ledger = pd.DataFrame({"date": res["dates"].strftime("%Y-%m-%d"), "ttf_close": res["prices"],
                            **{k: v for k, v in res["ledgers"][sel].items()}})

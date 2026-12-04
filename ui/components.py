@@ -90,7 +90,8 @@ def render_header(meta: Sequence[tuple[str, str]], data_status: tuple[str, str])
     items = [f'<span><span class="dot" style="background:{dot_color};"></span><b>{html.escape(status_label)}</b></span>']
     items += [f"<span>{html.escape(k)} <b>{html.escape(v)}</b></span>" for k, v in meta]
     st.markdown(
-        '<div class="app-header"><div><div class="title">Commodity Liquidity Workbench</div>'
+        '<div class="app-header"><div><div class="eyebrow">Asset-based lending · Liquidity risk</div>'
+        '<div class="title">Commodity Liquidity Workbench</div>'
         f'<div class="subtitle">{html.escape(HOUSE_NAME)} (illustrative book) · Borrowing base and '
         'Liquidity-at-Risk analytics</div></div>'
         f'<div class="meta">{"".join(items)}</div></div>',

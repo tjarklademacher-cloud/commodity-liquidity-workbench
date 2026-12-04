@@ -82,8 +82,9 @@ def test_repo_has_no_local_paths_or_secrets():
 
 def test_no_deprecated_pandas_or_plotly_patterns():
     files = [ROOT / "app.py", *sorted((ROOT / "ui").glob("*.py")), *sorted((ROOT / "core").glob("*.py"))]
-    banned = ("applymap(", "inplace=True", "titlefont", "titleside", "persist_state=", "linear-gradient",
-              "box-shadow", "backdrop-filter", "@keyframes")
+    # Soft card shadows and the single hero gradient are part of the design system (ui/theme.py SHADOW,
+    # .app-header); glows and keyframe animations stay out.
+    banned = ("applymap(", "inplace=True", "titlefont", "titleside", "persist_state=", "@keyframes")
     for f in files:
         text = f.read_text(encoding="utf-8")
         for token in banned:

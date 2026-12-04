@@ -152,6 +152,7 @@ from ui.theme import (
     fmt_signed_millions,
     inject_custom_css,
     localize_figure,
+    polish_figure,
     money_divisor,
     money_unit,
     set_display_currency,
@@ -977,7 +978,7 @@ def main() -> None:
         chart(build_shock_heatmap(view_grid, active_point), "chart_heatmap",
               "Net liquidity buffer by mixed shock",
               "Gold and copper move together (vertical); lumber, cocoa, coffee and sugar together (horizontal), "
-              "2.5% steps. Dashed line: buffer of $0. Darker cells are worse." + engine_note)
+              "2.5% steps. Black line: buffer of $0. Darker cells are worse." + engine_note)
 
     with tab_mc:
         render_kpi_row(
@@ -1051,7 +1052,7 @@ def main() -> None:
                                 key="chart_runway_fan")
             with col_prob:
                 section_head("Share of paths already short", "Cumulative, by trading day.")
-                st.plotly_chart(build_runway_breach_chart(runway), width="stretch", theme=None,
+                st.plotly_chart(polish_figure(build_runway_breach_chart(runway)), width="stretch", theme=None,
                                 config=PLOTLY_CONFIG, key="chart_runway_prob")
 
         if advanced:
@@ -1070,7 +1071,7 @@ def main() -> None:
                         theme=None, config=PLOTLY_CONFIG, key="chart_cf_fan")
                 with col_prob:
                     section_head("Share of paths with an unfunded day", "Cumulative, by business day.")
-                    st.plotly_chart(build_probability_chart(days, [0.0, *cfmc.prob_shortfall_by_day], "Paths short (%)"),
+                    st.plotly_chart(polish_figure(build_probability_chart(days, [0.0, *cfmc.prob_shortfall_by_day], "Paths short (%)")),
                                     width="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_cf_prob")
         col_prov, col_cal = st.columns([1.6, 1], gap="medium")
         with col_prov:

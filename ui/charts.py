@@ -436,6 +436,31 @@ def group_label(tickers: Sequence[str]) -> str:
     return text[:1].upper() + text[1:]
 
 
+def _sign_boundary(x: Sequence[float], y: Sequence[float],
+                   z: Sequence[Sequence[float]]) -> tuple[list[float | None], list[float | None]]:
+    """Cell-edge segments separating a non-negative buffer from a negative one (None breaks between segments)."""
+
+    def edges(axis: Sequence[float]) -> list[float]:
+        mids = [(a + b) / 2 for a, b in zip(axis[:-1], axis[1:])]
+        first = axis[0] - (mids[0] - axis[0]) if mids else axis[0] - 0.5
+        last = axis[-1] + (axis[-1] - mids[-1]) if mids else axis[-1] + 0.5
+        return [first, *mids, last]
+
+    ex, ey = edges(x), edges(y)
+    bx: list[float | None] = []
+    by: list[float | None] = []
+    for i in range(len(y)):
+        for j in range(len(x)):
+            neg = z[i][j] < 0
+            if j + 1 < len(x) and neg != (z[i][j + 1] < 0):
+                bx += [ex[j + 1], ex[j + 1], None]
+                by += [ey[i], ey[i + 1], None]
+            if i + 1 < len(y) and neg != (z[i + 1][j] < 0):
+                bx += [ex[j], ex[j + 1], None]
+                by += [ey[i + 1], ey[i + 1], None]
+    return bx, by
+
+
 def build_shock_heatmap(grid: ShockGridResult, active_point: tuple[float, float] | None = None) -> go.Figure:
     """Metals vs. softs/lumber shock grid of net liquidity buffer with the $0 contour.
 
@@ -462,13 +487,11 @@ def build_shock_heatmap(grid: ShockGridResult, active_point: tuple[float, float]
                            "<br>Shocked BB $%{customdata[1]:,.2f}M<br>%{customdata[0]}<extra></extra>"),
         )
     )
-    fig.add_trace(
-        go.Contour(
-            x=x, y=y, z=z, showscale=False, hoverinfo="skip", name="$0 buffer",
-            contours=dict(start=0.0, end=0.0, size=1.0, coloring="lines"),
-            line=dict(color=COLORS["text"], width=1.5, dash="dash"),
-        )
-    )
+    bx, by = _sign_boundary(x, y, z)
+    if bx:
+        # The $0 frontier follows the gaps between cells, so it never crosses a printed value.
+        fig.add_trace(go.Scatter(x=bx, y=by, mode="lines", name="$0 buffer", hoverinfo="skip",
+                                 line=dict(color=COLORS["text"], width=2)))
     if active_point is not None:
         fig.add_trace(
             go.Scatter(
