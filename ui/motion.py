@@ -11,7 +11,7 @@ from typing import Any
 
 import streamlit as st
 
-from ui.theme import COLORS, FONT_SANS, FONT_SIZES, MOTION, RADIUS, STATUS
+from ui.theme import COLORS, FONT_DISPLAY, FONT_SANS, FONT_SIZES, MOTION, RADIUS, STATUS
 
 _COUNT_JS = """
 export default function (component) {
@@ -40,7 +40,7 @@ export default function (component) {
 _count = st.components.v2.component(
     "workbench_count", html='<div class="count" aria-hidden="true"></div>',
     css=f"""
-.count {{ font-family: {FONT_SANS}; font-size: clamp(42px, 5.2vw, 64px); font-weight: 700; letter-spacing: -0.045em;
+.count {{ font-family: {FONT_SANS}; font-size: {FONT_DISPLAY}; font-weight: 700; letter-spacing: -0.045em;
   line-height: 1.08; white-space: nowrap; color: #FFFFFF; font-variant-numeric: tabular-nums; }}
 """, js=_COUNT_JS)
 

@@ -183,3 +183,13 @@ def test_motion_is_token_based_and_stops_under_reduced_motion():
     assert "prefers-reduced-motion: reduce" in css
     assert (ROOT / "ui" / "motion.py").read_text(encoding="utf-8").count("prefers-reduced-motion: reduce") >= 3
     assert re.findall(r"(?<![\w}])\d+ms (?!linear)", css) == []
+
+
+def test_wide_tables_keep_extra_columns_behind_show_details(app):
+    open_tab(app, "Credit")
+    before = [list(d.value.columns) for d in app.dataframe]
+    assert any("Buyer" in c and "Loss given default" not in c for c in before)
+    app.toggle(key="details_cr_buyers").set_value(True).run()
+    assert any("Loss given default" in list(d.value.columns) for d in app.dataframe)
+    headers = [h for cols in before for h in cols]
+    assert all("_" not in h for h in headers) and all(h[0].isupper() for h in headers)

@@ -472,12 +472,13 @@ def render_margin_audit(adv: AdvancedScenarioResult, margin: MarginSettings) -> 
         Col("Commodity", "Commodity"), Col("Contracts (traded)", "Contracts", "int"),
         Col("VM", "VM, + is received", "signed"), Col("IM before", "IM before", "money"),
         Col("IM after", "IM after", "money"), Col("IM per contract (USD)", "IM per contract (USD)", "int"),
-        Col("IM multiplier", "IM multiplier", "n2"), Col("Hedged qty", "Hedged quantity", "int"),
+        Col("IM multiplier", "IM multiplier", "n2")], details=[
+        Col("Hedged qty", "Hedged quantity", "int"),
         Col("Contracts (exact)", "Contracts before rounding", "n2"),
         Col("Residual unhedged qty", "Residual unhedged quantity", "int"),
         Col("Futures price 0", "Futures price before", "n4"), Col("Futures price 1", "Futures price after", "n4"),
         Col("Physical price 1", "Physical price after", "n4"),
-        Col("Collateral price 1", "Collateral price after", "n4"), Col("Line can fund", "Line can fund")])
+        Col("Collateral price 1", "Collateral price after", "n4"), Col("Line can fund", "Line can fund")], key="margin_audit")
     src = pd.DataFrame([{"Commodity": COMMODITY_SPECS[t].name, "Source": p.source,
                          "Date": p.source_date or "n/a", "Type": p.assumption_type}
                         for t, p in margin.profiles.items()])
@@ -536,7 +537,9 @@ LEDGER_VIEW = [
 
 
 def render_ledger_table(df: pd.DataFrame, file_stub: str) -> None:
-    show_table(df, [Col(col, label, "" if col == "day" else "money") for col, label in LEDGER_VIEW])
+    first = ("day", "cash", "available_liquidity", "shortfall", "vm_paid", "collections", "revolver_drawn")
+    cols = {col: Col(col, label, "" if col == "day" else "money") for col, label in LEDGER_VIEW}
+    show_table(df, [cols[c] for c in first], details=[c for k, c in cols.items() if k not in first], key="cf_ledger")
     st.download_button("Download ledger (CSV, USD, full precision)", data=df.to_csv(index=False),
                        file_name=f"cashflow_ledger_{file_stub}.csv", mime="text/csv", key="dl_ledger")
 

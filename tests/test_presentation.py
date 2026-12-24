@@ -137,3 +137,36 @@ def test_no_developer_wording_in_the_ui():
     for phrase in ("buyer(s)", "day(s)", "+/-", "core/treasury_schemas.py", "with buffer >= 0", "(advanced model)", "(legacy model)"):
         assert phrase not in text, phrase
     assert 'toolbarMode = "viewer"' in (root / ".streamlit" / "config.toml").read_text(encoding="utf-8")
+
+
+def test_at_most_six_text_sizes_and_twelve_px_in_charts(sweep):
+    import re
+
+    from ui.charts import build_buffer_profile_chart, build_stress_sweep_chart
+    from ui.theme import FONT_SIZES
+
+    root = Path(__file__).resolve().parents[1] / "ui"
+    assert len(FONT_SIZES) + 1 == 6 and min(FONT_SIZES.values()) == 12  # five sizes plus the headline figure
+    for path in root.glob("*.py"):
+        assert re.findall(r"font-size: *[\d.]+px", path.read_text(encoding="utf-8")) == [], path.name
+    for fig in (build_buffer_profile_chart(sweep, 0.14), build_stress_sweep_chart(sweep, 0.14)):
+        sizes = [int(n) for n in re.findall(r'font":\{[^{}]*?"size":(\d+)', fig.to_json())]
+        assert sizes and set(sizes) <= {FONT_SIZES["small"], FONT_SIZES["body"]}
+
+
+def test_buffer_chart_names_its_zones(sweep):
+    from ui.charts import build_buffer_profile_chart
+    from ui.theme import MARGIN_TRAP_DEFINITION
+
+    fig = build_buffer_profile_chart(sweep, 0.14)
+    zones = [a.text for a in fig.layout.annotations if a.name == "zone"]
+    assert [z.replace("<br>", " ") for z in zones] == [
+        "<b>Collateral shortfall</b>", "<b>Healthy</b>", "<b>Margin trap</b>", "<b>Out of cash</b>"]
+    assert MARGIN_TRAP_DEFINITION.count(".") == 1
+
+
+def test_chart_menu_keeps_only_download_and_full_screen():
+    from ui.theme import plotly_config
+
+    removed = plotly_config()["modeBarButtonsToRemove"]
+    assert "toImage" not in removed and {"zoom2d", "pan2d", "resetScale2d"} <= set(removed)

@@ -35,6 +35,7 @@ from ui.charts import build_liquidity_fan_chart
 from ui.components import Col, provenance_note, render_kpi_row, section_head, show_table
 from ui.motion import case_frames, case_player
 from ui.theme import (
+    money_unit,
     fmt_millions,
     fmt_number,
     fmt_pct,
@@ -155,9 +156,9 @@ def _ledger_table(f: pd.DataFrame) -> None:
             "collections", "supplier_payments", "interest", "reported_borrowing_base", "permitted",
             "revolver_drawn", "revolver_received", "revolver_repaid", "mandatory_repayment", "deficiency",
             "avg_haircut", "economic_pnl", "networth"]
-    show_table(f, [Col("date", "Date"), *(Col(c, c.replace("_", " ").capitalize(), "money") for c in cols[1:]
-                                          if c != "avg_haircut"), Col("avg_haircut", "Average haircut", "share")],
-               height=320)
+    table = [Col("date", "Date"), *(Col(c, c.replace("_", " ").capitalize(), "money") for c in cols[1:]
+                                    if c != "avg_haircut"), Col("avg_haircut", "Average haircut", "share")]
+    show_table(f, table[:7], details=table[7:], key="tr_ledger", height=320)
 
 
 def _breach_text(df: pd.DataFrame) -> pd.DataFrame:
@@ -241,8 +242,8 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
         show_table(_breach_text(hs), [
             Col("assumption", "Collateral assumption"), Col("min_liquidity", "Minimum liquidity", "money"),
             Col("change_vs_static", "Change vs. static", "signed"), Col("peak_funding", "Peak funding need", "money"),
-            Col("first_breach", "First day short"), Col("breach_days", "Days short", "int"),
-            Col("peak_avg_haircut", "Peak average haircut", "share")])
+            Col("first_breach", "First day short"), Col("breach_days", "Days short", "int")],
+            details=[Col("peak_avg_haircut", "Peak average haircut", "share")], key="tr_haircuts")
         provenance_note("Static: haircut frozen at today's volatility. Dynamic: haircut = base + slope x (path EWMA "
                         "volatility - reference), clipped to each commodity's floor and cap. Tightening adds haircut "
                         "points over the ramp. Contractual limit caps the increase per redetermination. When the "
@@ -312,7 +313,8 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
                                                                      "Deterioration (USD M)", "LaR")),
                             width="stretch", height="stretch", theme=None, config=plotly_config(), key="chart_tr_det")
     if m.tail_decomposition:
-        show_table(pd.DataFrame(m.tail_decomposition.items(), columns=["driver", "change"]), [
+        show_table(pd.DataFrame([(k.capitalize(), v) for k, v in m.tail_decomposition.items()],
+                                columns=["driver", "change"]), [
             Col("driver", "Driver (worst paths, at their lowest point)"), Col("change", "Change", "signed")])
     notes = ("Probabilities come from the calibrated stochastic model and carry sampling error; they are model "
              "estimates, not frequencies of real events. " + " ".join(mc.notes))
@@ -446,12 +448,13 @@ def render_credit_tab(inputs, positions, receivables, snapshot, terms, margin, p
         with st.container(key="panel_cr_table", height="stretch"):
             section_head("Counterparty exposure and expected credit loss",
                          "Rating bucket is an illustrative mapping from the ledger's investment-grade flag "
-                         "(BBB / BB); it is not an assessment of any named company.")
+                         f"(BBB / BB); it is not an assessment of any company. {money_unit()}.")
             show_table(table, [
                 Col("counterparty", "Buyer"), Col("rating", "Rating"), Col("exposure", "Exposure", "money"),
-                Col("overdue", "Overdue", "money"), Col("ecl", "Expected loss", "money"),
-                Col("share", "Share", "share"), Col("insured", "Insured", "money"),
-                Col("pd_annual", "Default probability (1 year)", "pct"), Col("lgd", "Loss given default", "share")])
+                Col("overdue", "Overdue", "money"), Col("ecl", "Expected loss", "money")],
+                details=[Col("share", "Share", "share"), Col("insured", "Insured", "money"),
+                Col("pd_annual", "Default probability (1 year)", "pct"), Col("lgd", "Loss given default", "share")],
+                key="cr_buyers", units=False)
     with col_c:
         with st.container(key="panel_cr_chart", height="stretch"):
             section_head("Exposure concentration", "Insured and uninsured receivables by counterparty.")
@@ -466,8 +469,8 @@ def render_credit_tab(inputs, positions, receivables, snapshot, terms, margin, p
             Col("scenario", "Scenario (hypothetical)"), Col("min_liquidity", "Minimum liquidity", "money"),
             Col("change_vs_no_stress", "Change", "signed"), Col("peak_funding", "Peak funding need", "money"),
             Col("credit_loss", "Credit loss", "money"), Col("first_breach", "First day short"),
-            Col("breach_days", "Days short", "int"),
-            Col("min_receivable_contribution", "Lowest receivable collateral", "money")])
+            Col("breach_days", "Days short", "int")], details=[
+            Col("min_receivable_contribution", "Lowest receivable collateral", "money")], key="cr_stress")
         provenance_note("A delay that ends after the day of minimum liquidity does not change the minimum; it can "
                         "still change the peak funding need and the borrowing base.")
     with st.container(key="panel_cr_mc", height="stretch"):
@@ -509,12 +512,13 @@ def render_mo_frontier(inputs, margin: MarginSettings, prices_df: pd.DataFrame, 
             Col("hedge_ratio", "Hedge ratio", "ratio"), Col("label", "Choice"),
             Col("economic_downside", "5% quantile loss", "money"), Col("funding_p95", "Funding need p95", "money"),
             Col("prob_breach", "Paths short of cash", "share"), Col("pareto", "Efficient"),
-            Col("feasible", "Within limit"), Col("pnl_mean", "Mean P&L", "signed"), Col("pnl_sd", "P&L deviation", "money"),
+            Col("feasible", "Within limit")], details=[
+            Col("pnl_mean", "Mean P&L", "signed"), Col("pnl_sd", "P&L deviation", "money"),
             Col("economic_tail_mean", "Mean loss beyond 5%", "money"), Col("els", "Expected shortfall", "money"),
             Col("lar", "Liquidity-at-Risk", "money"),
             Col("peak_utilization_mean", "Mean peak utilization", "share"),
             Col("opening_im", "Opening initial margin", "money"),
-            Col("transaction_cost", "Transaction cost", "money")])
+            Col("transaction_cost", "Transaction cost", "money")], key="hf_frontier")
         provenance_note("Economically conservative: smallest 5% quantile loss among feasible ratios. Liquidity "
                         "conservative: smallest 95th percentile funding need. Balanced: smallest larger-of-two "
                         "scaled objectives (a minimax rule). These labels depend on the horizon, return model, "
@@ -581,10 +585,10 @@ def render_case_study_tab() -> None:
         show_table(tab, [
             Col("variant", "Variant"), Col("min_liquidity", "Minimum liquidity", "eur"),
             Col("peak_funding", "Peak funding need", "eur"), Col("first_breach_date", "First day short"),
-            Col("breach_days", "Days short", "int"), Col("economic_pnl", "Economic P&L", "eur"),
+            Col("breach_days", "Days short", "int"), Col("economic_pnl", "Economic P&L", "eur")], details=[
             Col("min_liquidity_date", "Date of minimum"), Col("peak_cum_vm_paid", "Peak variation margin paid", "eur"),
             Col("peak_im", "Peak initial margin", "eur"), Col("credit_loss", "Credit loss", "eur"),
-            Col("peak_vol", "Peak volatility", "ratio")])
+            Col("peak_vol", "Peak volatility", "ratio")], key="cs_variants")
         st.download_button("Download variant table (CSV, EUR)", tab.to_csv(index=False).encode(),
                            "case_study_2022.csv", "text/csv", key="dl_cs_table")
     sel = st.selectbox("Variant for the charts below", list(CASE_VARIANTS), index=5, key="cs_variant")

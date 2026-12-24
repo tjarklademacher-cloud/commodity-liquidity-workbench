@@ -66,8 +66,9 @@ MARK: dict[str, str] = {"healthy": "#3C9A68", "caution": "#D98A3A", "breach": "#
 MOTION = {"bar": 350, "count": 400, "regime": 250, "tab": 200, "content": 180, "feedback": 100, "hover": 160,
           "progress": 2500, "case_study": 14000}
 RISE = 8  # px that new content travels while it fades in
-# The six text sizes of the app in px.
-FONT_SIZES = {"small": 12, "body": 13, "lead": 14, "title": 17, "heading": 20, "figure": 26}
+# The six text sizes of the app: five in px, and one fluid size for the headline figure. Charts use "small" and "body".
+FONT_SIZES = {"small": 12, "body": 14, "title": 17, "heading": 20, "figure": 26}
+FONT_DISPLAY = "clamp(42px, 5.2vw, 64px)"
 # Quiet series colours shared by every chart, dark to light.
 SLATE = ("#8E9BB0", "#C5CEDB", "#E3E8EF")
 FAN_OUTER, FAN_INNER = "rgba(0, 113, 227, 0.10)", "rgba(0, 113, 227, 0.22)"
@@ -88,6 +89,16 @@ REGIME_LABELS: dict[LiquidityRegime, str] = {
     LiquidityRegime.BB_DEFICIENCY_WARNING: "BB deficiency",
     LiquidityRegime.CRITICAL_SQUEEZE: "Critical squeeze",
 }
+
+# Plain names for the shaded zones of the buffer charts.
+ZONE_LABELS: dict[LiquidityRegime, str] = {
+    LiquidityRegime.HEALTHY: "Healthy",
+    LiquidityRegime.MARGIN_TRAP_WARNING: "Margin<br>trap",
+    LiquidityRegime.BB_DEFICIENCY_WARNING: "Collateral<br>shortfall",
+    LiquidityRegime.CRITICAL_SQUEEZE: "Out of<br>cash",
+}
+MARGIN_TRAP_DEFINITION = ("Margin trap: prices rise, the hedges need cash today, and the matching gain on the stored "
+                          "goods arrives only when they are sold.")
 
 COMMODITY_COLORS: dict[str, str] = {
     "GC=F": "#9B8018",
@@ -118,7 +129,9 @@ SPACE = {"xs": 4, "s": 8, "m": 12, "l": 16, "xl": 24, "xxl": 32}
 _PLOTLY_CONFIG: dict = {
     "displaylogo": False,
     "responsive": True,
-    "modeBarButtonsToRemove": ["lasso2d", "select2d", "autoScale2d", "zoomIn2d", "zoomOut2d"],
+    "modeBarButtonsToRemove": ["zoom2d", "pan2d", "lasso2d", "select2d", "autoScale2d", "resetScale2d", "zoomIn2d",
+                               "zoomOut2d", "toggleSpikelines", "hoverClosestCartesian", "hoverCompareCartesian"],
+    "toImageButtonOptions": {"format": "png", "scale": 2},
 }
 # Axis money format. The symbol comes from the Plotly locale, so the sign goes before the currency.
 MONEY_TICKS = "$,~f"
@@ -180,19 +193,19 @@ def apply_institutional_layout(
     top = 44 if title else 12
     fig.update_layout(
         template="plotly_white",
-        title=dict(text=title, font=dict(size=14, color=COLORS["text"], family=FONT_SANS), x=0.0,
+        title=dict(text=title, font=dict(size=FONT_SIZES["body"], color=COLORS["text"], family=FONT_SANS), x=0.0,
                    xanchor="left") if title else None,
         height=height,
         paper_bgcolor="rgba(0, 0, 0, 0)",
         plot_bgcolor="rgba(0, 0, 0, 0)",
-        font=dict(family=FONT_SANS, size=12, color=COLORS["text_secondary"]),
+        font=dict(family=FONT_SANS, size=FONT_SIZES["small"], color=COLORS["text_secondary"]),
         margin=dict(l=56, r=16, t=top, b=44),
         hovermode="x unified",
         hoverlabel=dict(bgcolor=COLORS["text"], bordercolor=COLORS["text"], align="left",
-                        font=dict(color="#FFFFFF", family=FONT_SANS, size=12)),
+                        font=dict(color="#FFFFFF", family=FONT_SANS, size=FONT_SIZES["small"])),
         hoverdistance=24,
         legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="left", x=0.0,
-                    bgcolor="rgba(0, 0, 0, 0)", font=dict(size=11, color=COLORS["text_secondary"]),
+                    bgcolor="rgba(0, 0, 0, 0)", font=dict(size=FONT_SIZES["small"], color=COLORS["text_secondary"]),
                     itemclick="toggleothers"),
         modebar=dict(bgcolor="rgba(0, 0, 0, 0)", color="#B4B4BB", activecolor=COLORS["accent"]),
         bargap=0.32,
@@ -201,14 +214,14 @@ def apply_institutional_layout(
     # No default nticks: Plotly then spaces ticks by the available width, and category names are never dropped.
     # automargin lets Plotly grow a margin to fit tick labels and axis titles instead of clipping them.
     fig.update_xaxes(showgrid=False, zeroline=False, showline=True, linecolor=COLORS["border"], ticks="outside",
-                     tickcolor="rgba(0, 0, 0, 0)", ticklen=6, tickfont=dict(size=11, color=COLORS["muted"]),
+                     tickcolor="rgba(0, 0, 0, 0)", ticklen=6, tickfont=dict(size=FONT_SIZES["small"], color=COLORS["muted"]),
                      automargin=True, showspikes=False, tickangle=0)
     fig.update_yaxes(showgrid=True, gridcolor=COLORS["grid"], zeroline=False, showline=False,
-                     tickfont=dict(size=11, color=COLORS["muted"]), automargin=True)
+                     tickfont=dict(size=FONT_SIZES["small"], color=COLORS["muted"]), automargin=True)
     if yaxis_title:
-        fig.update_yaxes(title=dict(text=yaxis_title, font=dict(size=11, color=COLORS["muted"]), standoff=8))
+        fig.update_yaxes(title=dict(text=yaxis_title, font=dict(size=FONT_SIZES["small"], color=COLORS["muted"]), standoff=8))
     if xaxis_title:
-        fig.update_xaxes(title=dict(text=xaxis_title, font=dict(size=11, color=COLORS["muted"]), standoff=8))
+        fig.update_xaxes(title=dict(text=xaxis_title, font=dict(size=FONT_SIZES["small"], color=COLORS["muted"]), standoff=8))
     return fig
 
 
@@ -221,6 +234,7 @@ def inject_custom_css() -> None:
     c = COLORS
     sh = SHADOW
     m = MOTION
+    f = FONT_SIZES
     r = RADIUS
     st.markdown(
         f"""
@@ -236,6 +250,11 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 [data-testid="stApp"] h1, [data-testid="stApp"] h2, [data-testid="stApp"] h3 {{ letter-spacing: -0.02em; }}
 @media (max-width: 900px) {{ .block-container {{ padding-left: 1rem; padding-right: 1rem; }} }}
 .num, .kpi .value {{ font-variant-numeric: tabular-nums; }}
+/* Native labels and captions sit on the same size scale as the custom HTML. */
+[data-testid="stWidgetLabel"] p, [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p,
+[data-testid="stSliderThumbValue"], [data-testid="stSliderTickBar"] p, [data-testid="stRadioOption"] p,
+[data-testid="stCheckbox"] p, [data-testid="stButton"] p, [data-testid="stDownloadButton"] p,
+[data-testid="stPopover"] button p, [data-testid="stSidebar"] summary p {{ font-size: {f["small"]}px; }}
 [data-testid="stDataFrame"] {{ font-variant-numeric: tabular-nums; }}
 [data-testid="stMain"] [data-testid="stHorizontalBlock"] {{ gap: 1.1rem; }}
 ::selection {{ background: {c["accent_soft"]}; }}
@@ -246,6 +265,15 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 /* Sidebar: a quiet white column with a hairline edge, like a macOS source list. */
 [data-testid="stSidebar"] {{ border-right: 1px solid {c["border"]}; }}
 [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {{ padding-top: 1.5rem; }}
+
+/* Chart menu: download and full screen, bottom right, only on hover or focus, so it never covers a legend. */
+.stPlotlyChart .modebar-container {{ top: auto !important; bottom: 2px; width: auto !important; opacity: 0;
+  transition: opacity {m["hover"]}ms ease; }}
+.stPlotlyChart:hover .modebar-container, .stPlotlyChart:focus-within .modebar-container {{ opacity: 1; }}
+.stPlotlyChart .modebar {{ position: static !important; display: flex; border-radius: 999px; padding: 0 6px;
+  background: {c["surface"]} !important; box-shadow: 0 0 0 1px {c["border"]}; }}
+.stPlotlyChart .modebar-btn::before {{ display: none !important; }}
+.stPlotlyChart .modebar-btn::after {{ top: auto !important; bottom: 130% !important; }}
 
 /* Scrollbars: thin and rounded. */
 * {{ scrollbar-width: thin; scrollbar-color: rgba(0, 0, 0, 0.18) transparent; }}
@@ -262,15 +290,16 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
   padding: 4px; margin-bottom: 6px; border-radius: 22px; overflow: visible;
   background: {c["track"]}; border: none; box-shadow: 0 0 0 100vmax {c["canvas"]}; clip-path: inset(-8px -100vmax);
 }}
+.st-key-tabs_main > div > [role="tablist"]::after, .st-key-tabs_main > [role="tablist"]::after {{ display: none; }}
 [data-testid="stTabs"] [role="tab"] {{
   border-radius: 999px; padding: 7px 20px; height: auto; white-space: nowrap; background: transparent;
   transition: background {m["tab"]}ms {EASE}, box-shadow {m["tab"]}ms {EASE}, transform {m["hover"]}ms {EASE};
 }}
-[data-testid="stTabs"] [role="tab"] p {{ font-size: 14px; font-weight: 500; color: {c["text_secondary"]};
+[data-testid="stTabs"] [role="tab"] p {{ font-size: {f["body"]}px; font-weight: 500; color: {c["text_secondary"]};
   transition: color {m["tab"]}ms {EASE}; }}
 @media (max-width: 640px) {{ [data-testid="stTabs"] [role="tab"] {{ padding: 6px 8px; }}
   [data-testid="stTabs"] [role="tablist"] {{ gap: 0; }}
-  [data-testid="stTabs"] [role="tab"] p {{ font-size: 13px; }} }}
+  [data-testid="stTabs"] [role="tab"] p {{ font-size: {f["body"]}px; }} }}
 [data-testid="stTabs"] [role="tab"]:hover {{ background: rgba(255, 255, 255, 0.6); }}
 [data-testid="stTabs"] [role="tab"]:hover p {{ color: {c["text"]}; }}
 [data-testid="stTabs"] [role="tab"]:active {{ transform: scale(0.97); }}
@@ -326,9 +355,9 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 /* Jumping to a panel or tabbing into it must not hide its title behind the two sticky bars. */
 [class*="st-key-panel_"], [data-testid="stExpander"] {{ scroll-margin-top: {STICKY_TABS + 60}px; }}
 .st-key-hint {{ flex-wrap: nowrap; background: {c["accent_soft"]}; border-radius: {r["control"]}px; padding: 4px 8px 4px 16px; }}
-.hint-text {{ font-size: 13px; color: {c["text"]}; line-height: 1.45; }}
-.summary-strip {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13px; padding: 0 4px; }}
-.summary-strip b {{ font-size: 17px; letter-spacing: -0.02em; color: {c["text"]}; }}
+.hint-text {{ font-size: {f["body"]}px; color: {c["text"]}; line-height: 1.45; }}
+.summary-strip {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: {f["body"]}px; padding: 0 4px; }}
+.summary-strip b {{ font-size: {f["title"]}px; letter-spacing: -0.02em; color: {c["text"]}; }}
 .summary-strip .k {{ color: {c["muted"]}; }}
 .st-key-feed_notice {{ background: {STATUS["caution"][1]}; border-radius: {RADIUS["card"]}px; padding: 8px 8px 8px 16px;
   color: {STATUS["caution"][0]}; font-weight: 500; }}
@@ -340,7 +369,7 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 [data-testid="stExpander"] details {{ border: none; border-radius: {r["card"] - 4}px; background: {c["surface"]};
   box-shadow: {sh["card"]}; transition: box-shadow {m["tab"]}ms {EASE}; overflow: hidden; }}
 [data-testid="stExpander"] details:hover {{ box-shadow: {sh["raised"]}; }}
-[data-testid="stExpander"] summary {{ font-size: 13px; font-weight: 500; color: {c["text_secondary"]};
+[data-testid="stExpander"] summary {{ font-size: {f["body"]}px; font-weight: 500; color: {c["text_secondary"]};
   padding-top: 12px; padding-bottom: 12px; transition: color {m["hover"]}ms {EASE}; }}
 [data-testid="stExpander"] summary:hover {{ color: {c["accent"]}; }}
 [data-testid="stSidebar"] [data-testid="stExpander"] details {{ box-shadow: none; background: {c["neutral_light"]}; }}
@@ -396,9 +425,9 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 
 /* Header: title, price source, actions. */
 .app-header {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 0 4px; }}
-.app-header .title {{ font-size: 20px; font-weight: 700; color: {c["text"]}; line-height: 1.3;
+.app-header .title {{ font-size: {f["heading"]}px; font-weight: 700; color: {c["text"]}; line-height: 1.3;
   letter-spacing: -0.025em; }}
-.app-header .chip {{ font-size: 12px; font-weight: 500; color: {c["text_secondary"]}; background: {c["neutral_light"]};
+.app-header .chip {{ font-size: {f["small"]}px; font-weight: 500; color: {c["text_secondary"]}; background: {c["neutral_light"]};
   padding: 4px 12px; border-radius: 999px; white-space: nowrap; }}
 
 /* Scenario bar: the control the app is about. It stays under the top bar while the page scrolls. */
@@ -407,7 +436,7 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 .st-key-scenario_bar {{ min-height: {SCENARIO_BAR}px; justify-content: center; background: {c["surface"]}; border-radius: {r["card"]}px; padding: 8px 20px;
   box-shadow: {sh["card"]}; }}
 .st-key-scenario_bar [data-testid="stWidgetLabel"] {{ min-height: 0; margin-bottom: 0; }}
-.regime-pill {{ font-size: 13px; font-weight: 600; text-align: center; padding: 7px 14px; border-radius: 999px;
+.regime-pill {{ font-size: {f["body"]}px; font-weight: 600; text-align: center; padding: 7px 14px; border-radius: 999px;
   white-space: nowrap; }}
 
 .st-key-scenario_bar [data-testid="stMarkdownContainer"], .st-key-page_header [data-testid="stMarkdownContainer"],
@@ -430,11 +459,11 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
   .st-key-page_header [data-testid="stHorizontalBlock"] {{ grid-template-columns: repeat(3, 1fr); }}
   .st-key-page_header button {{ padding-left: 8px; padding-right: 8px; }}
   .st-key-page_header [data-testid="stColumn"]:nth-child(1) {{ grid-column: 1 / -1; }}
-  .regime-pill {{ font-size: 12px; padding: 6px 10px; }}
+  .regime-pill {{ font-size: {f["small"]}px; padding: 6px 10px; }}
 }}
 
 .page-footer {{ display: flex; flex-direction: column; gap: 6px; margin-top: 20px; padding: 16px 4px 0 4px;
-  border-top: 1px solid {c["border"]}; font-size: 12px; color: {c["muted"]}; }}
+  border-top: 1px solid {c["border"]}; font-size: {f["small"]}px; color: {c["muted"]}; }}
 .page-footer .meta {{ display: flex; flex-wrap: wrap; gap: 3px 16px; }}
 .page-footer .meta b {{ color: {c["text_secondary"]}; font-weight: 600; }}
 .dot {{ display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px;
@@ -453,18 +482,18 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 .st-key-hero > [data-testid="stElementContainer"]:first-child {{ position: static; }}
 .st-key-hero .accent {{ position: absolute; left: 0; top: 0; bottom: 0; width: 6px;
   transition: background-color {m["regime"]}ms ease-out; }}
-.st-key-hero .eyebrow {{ font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.72); line-height: 1.4; }}
-.st-key-hero .status {{ display: inline-block; font-size: 12px; font-weight: 600; padding: 4px 12px;
+.st-key-hero .eyebrow {{ font-size: {f["body"]}px; font-weight: 500; color: rgba(255, 255, 255, 0.72); line-height: 1.4; }}
+.st-key-hero .status {{ display: inline-block; font-size: {f["small"]}px; font-weight: 600; padding: 4px 12px;
   border-radius: 999px; }}
-.st-key-hero .change {{ display: inline-block; font-size: 12px; font-weight: 600; padding: 4px 12px; margin-left: 8px;
+.st-key-hero .change {{ display: inline-block; font-size: {f["small"]}px; font-weight: 600; padding: 4px 12px; margin-left: 8px;
   border-radius: 999px; color: #FFFFFF; background: rgba(255, 255, 255, 0.14); font-variant-numeric: tabular-nums; }}
 .st-key-hero .status, .regime-pill, .summary-strip .badge {{
   transition: background-color {m["regime"]}ms ease-out, color {m["regime"]}ms ease-out; }}
-.st-key-hero .context {{ font-size: 13px; line-height: 1.5; color: rgba(255, 255, 255, 0.80); margin-top: 10px;
+.st-key-hero .context {{ font-size: {f["body"]}px; line-height: 1.5; color: rgba(255, 255, 255, 0.80); margin-top: 10px;
   max-width: 52ch; }}
 .sr-only {{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }}
 .runway {{ display: flex; flex-direction: column; gap: 22px; min-width: 0; }}
-.runway .track-head {{ display: flex; justify-content: space-between; font-size: 13px;
+.runway .track-head {{ display: flex; justify-content: space-between; font-size: {f["body"]}px;
   color: rgba(255, 255, 255, 0.80); margin-bottom: 7px; }}
 .runway .track-head b {{ color: #FFFFFF; font-weight: 600; font-variant-numeric: tabular-nums; }}
 .runway .bar {{ display: flex; height: 34px; border-radius: 9px; overflow: hidden;
@@ -477,7 +506,7 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 .runway .gap.left {{ background: rgba(82, 199, 134, 0.30); box-shadow: inset 0 0 0 1.5px #52C786;
   border-radius: 0 9px 9px 0; }}
 .runway .key i.left {{ background: #52C786; }}
-.runway .keys {{ display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 8px; font-size: 12px;
+.runway .keys {{ display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 8px; font-size: {f["small"]}px;
   color: rgba(255, 255, 255, 0.72); }}
 .runway .key {{ white-space: nowrap; }}
 .runway .key b {{ color: #FFFFFF; font-weight: 600; font-variant-numeric: tabular-nums; }}
@@ -516,29 +545,30 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
   background: {c["surface"]}; border: none; border-radius: {r["card"]}px; padding: 18px 20px;
   min-width: 0; box-shadow: {sh["card"]};
 }}
-.kpi .eyebrow {{ font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+.kpi .eyebrow {{ font-size: {f["small"]}px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
   color: {c["muted"]}; line-height: 1.35; min-width: 0; }}
-.kpi .value {{ font-size: clamp(17px, 13cqi, 26px); font-weight: 650; color: {c["text"]}; margin-top: 10px;
+.kpi .value {{ font-size: {f["figure"]}px; font-weight: 650; color: {c["text"]}; margin-top: 10px;
   line-height: 1.15; overflow-wrap: normal; word-break: keep-all; letter-spacing: -0.025em; }}
-.kpi .context {{ font-size: 12.5px; color: {c["text_secondary"]}; margin-top: 10px; line-height: 1.5; }}
+@container (max-width: 190px) {{ .kpi .value {{ font-size: {f["heading"]}px; }} }}
+.kpi .context {{ font-size: {f["small"]}px; color: {c["text_secondary"]}; margin-top: 10px; line-height: 1.5; }}
 .kpi .kpi-top {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start;
   gap: 4px 8px; }}
-.kpi .status {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 3px 10px;
+.kpi .status {{ display: inline-block; font-size: {f["small"]}px; font-weight: 600; padding: 3px 10px;
   border-radius: 999px; white-space: nowrap; flex-shrink: 0; }}
 
 .step-head {{ display: flex; gap: 12px; align-items: flex-start; margin: 14px 4px 10px 4px; }}
 .step-head .n {{ flex: none; width: 26px; height: 26px; border-radius: 50%; background: {c["text"]}; color: #FFFFFF;
-  font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; margin-top: 1px; }}
-[data-testid="stApp"] .step-head h2 {{ font-size: 20px; font-weight: 700; padding: 0; margin: 0; line-height: 1.4; }}
-.step-head .answer {{ font-size: 14px; color: {c["text_secondary"]}; line-height: 1.5; }}
+  font-size: {f["body"]}px; font-weight: 600; display: flex; align-items: center; justify-content: center; margin-top: 1px; }}
+[data-testid="stApp"] .step-head h2 {{ font-size: {f["heading"]}px; font-weight: 700; padding: 0; margin: 0; line-height: 1.4; }}
+.step-head .answer {{ font-size: {f["body"]}px; color: {c["text_secondary"]}; line-height: 1.5; }}
 .section-head {{ margin: 0 0 12px 0; }}
-.section-head .title {{ font-size: 17px; font-weight: 650; color: {c["text"]}; line-height: 1.3;
+.section-head .title {{ font-size: {f["title"]}px; font-weight: 650; color: {c["text"]}; line-height: 1.3;
   letter-spacing: -0.02em; }}
-.section-head .sub {{ font-size: 13px; color: {c["muted"]}; margin-top: 4px; line-height: 1.5;
+.section-head .sub {{ font-size: {f["body"]}px; color: {c["muted"]}; margin-top: 4px; line-height: 1.5;
   max-width: 980px; }}
 
 .side-section {{
-  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: {c["muted"]};
+  font-size: {f["small"]}px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: {c["muted"]};
   border-top: 1px solid {c["border"]}; padding-top: 16px; margin: 20px 0 6px 0;
 }}
 .side-section.first {{ border-top: none; padding-top: 0; margin-top: 0; }}
@@ -547,23 +577,24 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 .briefing .briefing-item, .briefing .briefing-item:first-child {{ flex: 1 1 290px; border-top: none;
   padding: 10px 0; }}
 .briefing-item {{ display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid {c["grid"]};
-  font-size: 13px; line-height: 1.5; color: {c["text"]}; }}
+  font-size: {f["body"]}px; line-height: 1.5; color: {c["text"]}; }}
 .briefing-item:first-child {{ border-top: none; padding-top: 2px; }}
 .briefing-item .marker {{ width: 4px; border-radius: 999px; flex-shrink: 0; }}
 .briefing-item b {{ font-weight: 600; }}
 
 .audit-row {{ display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 8px 0;
-  border-top: 1px solid {c["grid"]}; font-size: 13px; }}
+  border-top: 1px solid {c["grid"]}; font-size: {f["body"]}px; }}
 .audit-row:first-child {{ border-top: none; padding-top: 2px; }}
 .audit-row .k {{ color: {c["text_secondary"]}; min-width: 0; }}
+.audit-row .k:has(+ .v.text) {{ flex: none; }}
 .audit-row .v {{ color: {c["text"]}; text-align: right; font-weight: 500; white-space: nowrap;
   font-variant-numeric: tabular-nums; }}
 .audit-row .v.text {{ font-weight: 400; white-space: normal; }}
-.badge {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+.badge {{ display: inline-block; font-size: {f["small"]}px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
   font-family: {FONT_SANS}; white-space: nowrap; }}
-.provenance {{ font-size: 12.5px; color: {c["muted"]}; margin: 0 0 6px 0; line-height: 1.5; }}
-.author {{ font-size: 12px; color: {c["text_secondary"]}; line-height: 1.5; }}
-.author .name {{ font-weight: 600; color: {c["text"]}; font-size: 13px; }}
+.provenance {{ font-size: {f["small"]}px; color: {c["muted"]}; margin: 0 0 6px 0; line-height: 1.5; }}
+.author {{ font-size: {f["small"]}px; color: {c["text_secondary"]}; line-height: 1.5; }}
+.author .name {{ font-weight: 600; color: {c["text"]}; font-size: {f["body"]}px; }}
 .author a {{ color: {c["accent"]}; text-decoration: none; transition: opacity {m["hover"]}ms {EASE}; }}
 .author a:hover {{ opacity: 0.7; }}
 

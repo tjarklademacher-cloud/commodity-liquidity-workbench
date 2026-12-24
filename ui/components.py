@@ -36,6 +36,7 @@ from ui.theme import (
     RUNWAY_USES,
     STATUS,
     display_currency,
+    FONT_SIZES,
     fmt_millions,
     fmt_number,
     fmt_pct,
@@ -251,16 +252,27 @@ class Col:
     field: str
     label: str
     kind: str = ""
+    unit: bool = True
 
     @property
     def header(self) -> str:
+        if not self.unit:
+            return self.label
         unit = {"money": f" ({money_unit()})", "signed": f" ({money_unit()})", "eur": " (EUR M)"}.get(self.kind, "")
         return self.label + unit
 
 
-def show_table(df: pd.DataFrame, cols: Sequence[Col], *, height: int | str = "auto", key: str | None = None,
-               strong_rows: Sequence[int] = ()) -> None:
-    """Read-only table in the app's number style. Cells without a value read "n/a"."""
+def show_table(df: pd.DataFrame, cols: Sequence[Col], *, details: Sequence[Col] = (), key: str | None = None,
+               height: int | str = "auto", strong_rows: Sequence[int] = (), units: bool = True) -> None:
+    """Read-only table in the app's number style. Cells without a value read "n/a".
+
+    `details` are columns that would not fit beside the important ones at 1440 px; a "Show details" switch adds
+    them. `units=False` leaves the unit out of the headers when the panel text already states it.
+    """
+    if details and st.toggle("Show details", key=f"details_{key}"):
+        cols = [*cols, *details]
+    if not units:
+        cols = [Col(c.field, c.label, c.kind, unit=False) for c in cols]
     view = pd.DataFrame({c.header: df[c.field].to_numpy() for c in cols})
     for c in cols:
         if c.kind:
@@ -270,7 +282,7 @@ def show_table(df: pd.DataFrame, cols: Sequence[Col], *, height: int | str = "au
     styled = view.style.format({c.header: _CELL_FORMATS[c.kind] for c in cols if c.kind}, na_rep="n/a")
     if strong_rows:
         styled = styled.apply(lambda r: ["font-weight: 600" if r.name in strong_rows else ""] * len(r), axis=1)
-    st.dataframe(styled, width="stretch", height=height, hide_index=True, key=key, placeholder="n/a")
+    st.dataframe(styled, width="stretch", height=height, hide_index=True, placeholder="n/a")
 
 
 def step_head(number: int, question: str, answer: str = "") -> None:
@@ -435,7 +447,7 @@ def render_action_list(actions: Sequence[Any], draw_delay_days: int | None = Non
             f'gap:12px;"><span><b>{i}. {html.escape(a.label)}</b> {badge}</span>'
             f'<span class="v">{size}</span></div><div style="color:{COLORS["text_secondary"]};margin-top:2px;">'
             f'{html.escape(a.detail)}{html.escape(cap)} {html.escape(both)}</div>'
-            f'<div style="color:{COLORS["muted"]};font-size:12px;">'
+            f'<div style="color:{COLORS["muted"]};font-size:{FONT_SIZES["small"]}px;">'
             f"Trade-off: {html.escape(a.side_effect)}</div></div>"
         )
     st.markdown(f"<div>{''.join(rows)}</div>", unsafe_allow_html=True)

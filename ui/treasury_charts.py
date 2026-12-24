@@ -18,6 +18,7 @@ from ui.charts import VALUE_COLUMN_PX, _bridge_range, horizontal_bridge
 from ui.theme import (
     COLORS,
     FONT_MONO,
+    FONT_SIZES,
     MARK,
     SLATE,
     STATUS,
@@ -131,7 +132,7 @@ def build_distribution_chart(samples: Sequence[float], marker: float | None, xla
     if marker is not None:
         fig.add_vline(x=float(_usd([marker])[0]), line=dict(color=BREACH, dash="dash", width=1.5),
                       annotation_text=marker_label, annotation_position="top right",
-                      annotation_font=dict(size=11, color=BREACH_TEXT))
+                      annotation_font=dict(size=FONT_SIZES["small"], color=BREACH_TEXT))
     apply_institutional_layout(fig, height=320, yaxis_title="Paths", xaxis_title=xlabel)
     fig.update_layout(showlegend=False, bargap=0.05, hovermode="closest", margin=dict(t=28))
     return fig
@@ -146,14 +147,14 @@ def build_sensitivity_bars(df: pd.DataFrame) -> go.Figure:
                            customdata=names, hovertemplate="%{customdata}: %{x:,.2f} USD M<extra></extra>"))
     for label, v in zip(y, x):
         fig.add_annotation(x=1.0, xref="paper", y=label, yref="y", xanchor="right", xshift=VALUE_COLUMN_PX - 20,
-                           showarrow=False, text=f"{v:,.2f}",
-                           font=dict(size=12, color=COLORS["text"], family=FONT_MONO))
+                           showarrow=False, text=fmt_number(v),
+                           font=dict(size=FONT_SIZES["small"], color=COLORS["text"], family=FONT_MONO))
     fig.add_vline(x=0, line=dict(color=COLORS["reference"], width=1))
     apply_institutional_layout(fig, height=max(260, 60 + 44 * len(y)), xaxis_title="Minimum liquidity (USD M)")
     fig.update_layout(showlegend=False, hovermode="closest", margin=dict(l=8, r=VALUE_COLUMN_PX - 16, t=12))
     fig.update_xaxes(showgrid=True, gridcolor=COLORS["grid"], showline=False, nticks=5)
     fig.update_yaxes(autorange="reversed", automargin=True, showgrid=False, ticks="",
-                     tickfont=dict(size=12, color=COLORS["text_secondary"]))
+                     tickfont=dict(size=FONT_SIZES["small"], color=COLORS["text_secondary"]))
     _bridge_range(fig, x)
     return fig
 
@@ -220,7 +221,7 @@ def build_case_liquidity_chart(dates: pd.DatetimeIndex, ledgers: Mapping[str, Ma
                                names: Sequence[str]) -> go.Figure:
     fig = go.Figure()
     for i, n in enumerate(names):
-        fig.add_trace(go.Scatter(x=dates, y=np.asarray(ledgers[n]["cash"]) / 1e6, name=n,
+        fig.add_trace(go.Scatter(x=dates, y=np.asarray(ledgers[n]["cash"]) / 1e6, name=wrap_label(n, 30),
                                  line=dict(color=SERIES[i % len(SERIES)], width=1.6),
                                  hovertemplate="%{x|%Y-%m-%d}: %{y:,.2f} EUR M<extra>" + n + "</extra>"))
     fig.add_hline(y=0, line=dict(color=BREACH, dash="dash", width=1))

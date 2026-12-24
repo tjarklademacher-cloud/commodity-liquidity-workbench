@@ -87,6 +87,7 @@ from ui.components import (
     stress_methodology_expander,
 )
 from ui.theme import (
+    MARGIN_TRAP_DEFINITION,
     MINUS,
     bridge_label,
     fmt_millions,
@@ -310,8 +311,8 @@ def view_overview(v: View, change: float | None = None) -> None:
     step_head(2, "When does it break?", breakeven_sentence(v))
     chart(build_buffer_profile_chart(v.view_sweep, None if v.is_custom else v.parallel_shock), "chart_profile",
           "Net liquidity buffer across parallel price shocks",
-          "Same percentage shock to every commodity. Shading: green healthy, amber margin trap or BB "
-          "deficiency, red critical squeeze." + v.engine_note)
+          MARGIN_TRAP_DEFINITION + " Collateral shortfall: the loan exceeds the borrowing base and part must be repaid."
+          + v.engine_note)
 
     plan = v.active_plan
     static_gap, daily_gap = plan.shortfall > 0, (plan.daily_peak_usd or 0.0) > 0
@@ -401,7 +402,7 @@ def view_receivables(v: View) -> None:
                   "Cutback": t.total_cutback_dollars, "Capped": t.capped_buyer_count} for t in v.tiers]
             )
             show_table(tier_df, [Col("Tier", "Tier"), Col("Base", "Base", "money"), Col("Cutback", "Cutback", "money"),
-                                 Col("Capped", "Buyers capped", "int")])
+                                 Col("Capped", "Buyers capped", "int")], units=False)
         with panel("solver"):
             section_head("Fixed-point solver check")
             solver_audit_rows(v.bb)
@@ -560,8 +561,8 @@ def view_hedging(v: View) -> None:
             show_table(obj.iloc[::2], [Col("ratio", "Ratio", "ratio"), Col("worst", "Worst buffer", "signed"),
                                        Col("crash", "Crash loss", "money"), Col("margin", "Margin need", "money"),
                                        Col("basis", "Basis", "money"), Col("efficient", "Efficient")],
-                       height="content")
-            st.caption("Every second ratio shown.")
+                       height="content", units=False)
+            st.caption(f"{money_unit()}. Every second ratio shown.")
     if v.advanced:
         col_pnl, col_cash = st.columns([1.4, 1], gap="medium")
         with col_pnl:

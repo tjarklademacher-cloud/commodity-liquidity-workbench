@@ -35,6 +35,7 @@ from ui.theme import (
     COLORS,
     FONT_MONO,
     FONT_SANS,
+    FONT_SIZES,
     HOUSE_NAME,
     STATUS,
     DisplayCurrency,
@@ -238,21 +239,21 @@ def build_report_html(
 <style>
 body {{ font-family: {FONT_SANS}; color: {COLORS['text']}; background: {COLORS['canvas']}; margin: 0; }}
 main {{ max-width: 1080px; margin: 0 auto; padding: 32px 24px 48px; }}
-h1 {{ font-size: 22px; margin: 0 0 4px; }} h2 {{ font-size: 16px; margin: 0 0 12px; }}
-h3 {{ font-size: 14px; margin: 20px 0 8px; }}
-.meta {{ color: {COLORS['muted']}; font-size: 12px; margin-bottom: 20px; }}
+h1 {{ font-size: {FONT_SIZES['heading']}px; margin: 0 0 4px; }} h2 {{ font-size: {FONT_SIZES['title']}px; margin: 0 0 12px; }}
+h3 {{ font-size: {FONT_SIZES['body']}px; margin: 20px 0 8px; }}
+.meta {{ color: {COLORS['muted']}; font-size: {FONT_SIZES['small']}px; margin-bottom: 20px; }}
 section {{ background: #fff; border: 1px solid {COLORS['border']}; border-radius: 6px; padding: 20px;
   margin-bottom: 16px; }}
 .verdict {{ border-left: 3px solid {color}; }}
-.badge {{ display: inline-block; color: {color}; background: {bg}; font-weight: 600; font-size: 12px;
+.badge {{ display: inline-block; color: {color}; background: {bg}; font-weight: 600; font-size: {FONT_SIZES['small']}px;
   padding: 2px 8px; border-radius: 4px; margin-left: 8px; }}
-.big {{ font-family: {FONT_MONO}; font-size: 30px; }}
-table {{ border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }}
+.big {{ font-family: {FONT_MONO}; font-size: {FONT_SIZES['figure']}px; }}
+table {{ border-collapse: collapse; width: 100%; font-size: {FONT_SIZES['body']}px; margin-top: 8px; }}
 th, td {{ text-align: left; padding: 6px 8px; border-bottom: 1px solid {COLORS['grid']}; vertical-align: top; }}
 th {{ background: {COLORS['sidebar']}; font-weight: 600; }}
 td.num, th.num {{ text-align: right; font-family: {FONT_MONO}; font-variant-numeric: tabular-nums; }}
-p {{ font-size: 13px; line-height: 1.55; }}
-footer {{ color: {COLORS['muted']}; font-size: 12px; line-height: 1.5; }}
+p {{ font-size: {FONT_SIZES['body']}px; line-height: 1.55; }}
+footer {{ color: {COLORS['muted']}; font-size: {FONT_SIZES['small']}px; line-height: 1.5; }}
 </style></head><body><main>
 <h1>{html.escape(HOUSE_NAME)}: liquidity and borrowing base report</h1>
 <div class="meta">Prepared {generated} with the Commodity Liquidity Workbench. {prices}
