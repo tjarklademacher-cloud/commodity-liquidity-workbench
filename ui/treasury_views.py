@@ -18,12 +18,7 @@ from core.case_study_2022 import CASE_VARIANTS, COMPANY_NOTE, DATA_NOTE, LOT_MWH
 from core.credit_risk import counterparty_exposure_table
 from core.liquidity_metrics import deterministic_summary
 from core.schemas import FacilityTerms, InventoryPosition, MarketQuote, ReceivableItem
-from core.treasury_analytics import (
-    HAIRCUT_VARIANTS,
-    TimingGapRemedies,
-    TreasurySettings,
-    build_book,
-)
+from core.treasury_analytics import HAIRCUT_VARIANTS, TimingGapRemedies, TreasurySettings, build_book
 from core.treasury_engine import ledger_frame
 from ui.cache import (
     cached_book_scenario,
@@ -38,6 +33,7 @@ from ui.cache import (
 )
 from ui.charts import build_liquidity_fan_chart
 from ui.components import provenance_note, render_kpi_row, section_head
+from ui.motion import case_frames, case_player
 from ui.theme import (
     PLOTLY_CONFIG,
     fmt_millions,
@@ -46,8 +42,8 @@ from ui.theme import (
     localize_figure,
     money_divisor,
     money_unit,
-    polish_figure,
     plural,
+    polish_figure,
 )
 from ui.treasury_charts import (
     build_case_liquidity_chart,
@@ -396,11 +392,6 @@ def day_by_day_reason(ts: TreasurySettings) -> str:
             f"{draw} and posts initial margin on whole contracts, so its figures differ.")
 
 
-def _open_daily_cash() -> None:
-    ss = st.session_state
-    ss["tabs_main"], ss["tabs_treasury"] = "Treasury", "Daily cash"
-
-
 def render_overview_projection(positions, receivables, snapshot, terms, margin, prices_df, inputs, shocks) -> None:
     ss = _ss()
     ts = treasury_settings()
@@ -422,7 +413,6 @@ def render_overview_projection(positions, receivables, snapshot, terms, margin, 
              "value": fmt_pct(mc.metrics.prob_out_of_liquidity, 1),
              "context": f"Share of {mc.n_paths:,} simulated paths where cash plus undrawn credit falls below zero"},
         ])
-        st.button("Open daily cash", key="goto_treasury", on_click=_open_daily_cash, icon=":material/arrow_forward:")
 
 
 def render_credit_tab(inputs, positions, receivables, snapshot, terms, margin, prices_df, shocks) -> None:
@@ -598,7 +588,13 @@ def render_case_study_tab() -> None:
             "peak_vol": st.column_config.NumberColumn("Peak EWMA vol", format="%.2f")})
         st.download_button("Download variant table (CSV, EUR)", tab.to_csv(index=False).encode(),
                            "case_study_2022.csv", "text/csv", key="dl_cs_table")
-    sel = st.selectbox("Variant for the price and margin chart", list(CASE_VARIANTS), index=5, key="cs_variant")
+    sel = st.selectbox("Variant for the charts below", list(CASE_VARIANTS), index=5, key="cs_variant")
+    with st.container(key="panel_cs_player"):
+        section_head("Play the year", "Price, cumulative margin and cash move together, day by day. The dashed line "
+                     "marks the first day the merchant cannot pay.")
+        led = res["ledgers"][sel]
+        case_player(case_frames(res["dates"], res["prices"], led["cum_vm"], led["cash"], _eur),
+                    stamp=f"{sel}|{ss['cs_alt_line_m']}|{ss['cs_cash_m']}|{ss['cs_hedge']}", key="cs_player")
     with st.container(key="panel_cs_price"):
         section_head("Observed price, synthetic physical price and margin", "TTF=F is observed; the physical price "
                      "at the storage site uses a synthetic mean-reverting basis and is shown only for variants with "

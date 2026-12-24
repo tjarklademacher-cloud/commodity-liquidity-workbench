@@ -10,6 +10,7 @@ from streamlit.testing.v1 import AppTest
 
 from ui.components import default_inventory_df, default_receivables_df
 from ui.state import apply_edits
+from tests.ui_helpers import LEAVES, open_tab, page_text
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -66,11 +67,12 @@ def test_apply_edits_handles_edits_deletions_and_new_rows():
 
 
 def test_full_headline_on_overview_and_one_line_elsewhere(app):
-    text = [m.value for m in app.markdown]
-    assert sum('class="verdict"' in m for m in text) == 1
-    strips = [m for m in text if 'class="summary-strip"' in m]
-    assert len(strips) == 4
-    assert all("$1.79M" in s and "Critical squeeze" in s and "Parallel +14%" in s for s in strips)
+    assert page_text(app).count('class="verdict"') == 1 and 'class="summary-strip"' not in page_text(app)
+    for _, leaves in LEAVES.values():
+        open_tab(app, leaves[0])
+        assert 'class="verdict"' not in page_text(app)
+        strip = next(m.value for m in app.markdown if 'class="summary-strip"' in m.value)
+        assert "$1.79M" in strip and "Critical squeeze" in strip and "Parallel +14%" in strip
 
 
 def test_overview_is_three_steps_and_links_to_the_plan(app):
@@ -83,6 +85,101 @@ def test_overview_is_three_steps_and_links_to_the_plan(app):
 
 
 def test_unused_margin_line_shows_no_zero_card(app):
-    assert "Margin financing<" not in " ".join(m.value for m in app.markdown)
+    open_tab(app, "Stress sweep")
+    assert "Margin financing<" not in page_text(app)
     app.number_input(key="margin_line_m").set_value(2.0).run()
     assert "Margin financing<" in " ".join(m.value for m in app.markdown)
+
+
+@pytest.mark.parametrize("mode", ["legacy", "advanced"])
+def test_every_tab_draws_and_only_the_open_one(app, mode):
+    app.session_state["model_mode"] = mode
+    for _, leaves in LEAVES.values():
+        for leaf in leaves:
+            open_tab(app, leaf)
+            assert not app.exception and not app.error, leaf
+    open_tab(app, "Stress sweep")
+    assert "Physical inventory and hedge book" not in page_text(app)
+
+
+def _edit(app, prefix, row, changes):
+    app.session_state[f"{prefix}_{app.session_state['editor_nonce']}"] = {
+        "edited_rows": {row: changes}, "added_rows": [], "deleted_rows": []}
+
+
+def test_table_edits_survive_a_closed_tab(app):
+    """Each editor lives in one tab. Leaving the tab folds its edits into the book, and the figures keep them."""
+    open_tab(app, "Inventory")
+    _edit(app, "inv_editor", 0, {"Hedged Qty": 0.0})
+    app.run()
+    before = app.session_state["_headline"][0]
+    assert before > -1.79e6 + 1e5  # fewer gold hedges, fewer margin calls
+    nonce = app.session_state["editor_nonce"]
+    open_tab(app, "Overview")
+    assert app.session_state["editor_nonce"] == nonce + 1
+    assert float(app.session_state["inventory_df"].loc[0, "Hedged Qty"]) == 0.0
+    assert app.session_state["_headline"][0] == before
+    open_tab(app, "Inventory")
+    app.slider(key="parallel_shock").set_value(10).run()
+    assert float(app.session_state["inventory_df"].loc[0, "Hedged Qty"]) == 0.0
+
+    open_tab(app, "Stress sweep")
+    _edit(app, "margin_editor", 1, {"Stress IM multiplier": 2.0})
+    open_tab(app, "Hedging")
+    _edit(app, "basis_editor", 2, {"Liquidation discount (%)": 8.0})
+    open_tab(app, "Receivables")
+    assert float(app.session_state["margin_df"].loc[1, "Stress IM multiplier"]) == 2.0
+    assert float(app.session_state["basis_df"].loc[2, "Liquidation discount (%)"]) == 8.0
+    assert not app.exception
+
+
+def test_widget_values_and_sub_tab_survive_a_closed_tab(app):
+    open_tab(app, "Hedging")
+    app.selectbox(key="hedge_scope").set_value("KC=F").run()
+    open_tab(app, "Daily cash")
+    app.selectbox(key="tr_paths").set_value(250).run()
+    for leaf in ("Overview", "Credit", "Overview"):
+        open_tab(app, leaf)
+    assert app.session_state["hedge_scope"] == "KC=F" and app.session_state["tr_paths"] == 250
+    assert app.session_state["tabs_plan"] == "Hedging"
+
+
+def test_change_chip_shows_the_difference_to_the_previous_headline(app):
+    assert "vs. previous" not in page_text(app)
+    app.slider(key="parallel_shock").set_value(12).run()
+    first = app.session_state["_headline"]
+    assert first[1] == pytest.approx(first[0] - (-1.79e6), abs=1e4)
+    assert "vs. previous" in page_text(app)
+    app.run()
+    assert app.session_state["_headline"] == first  # a rerun without a move keeps the chip
+
+
+def test_runway_bars_always_have_the_same_segments():
+    from ui.components import runway_html
+
+    names = [("Cash", 6e6), ("Revolver headroom", 0.0)], [("Variation margin", 10e6), ("Initial margin", 0.0)]
+    moved = [("Cash", 6e6), ("Revolver headroom", 3e6)], [("Variation margin", 0.0), ("Initial margin", 1e6)]
+    a, b = runway_html(*names), runway_html(*moved)
+    for html in (a, b):
+        assert html.count('class="seg"') == 4 and html.count('<span class="gap') == 2
+    assert "width:0.000%" in a
+
+
+def test_case_study_frames_mark_the_first_unfunded_day():
+    from ui.motion import case_frames
+
+    days = pd.bdate_range("2022-01-03", periods=4)
+    frames = case_frames(days, [80, 90, 200, 150], [0, 1e6, 9e6, 7e6], [5e6, 4e6, -4e6, 1e6],
+                         lambda v: f"EUR {v / 1e6:.1f}M")
+    assert frames["breach"] == 2 and frames["breach_text"].startswith("2022-01-05")
+    assert frames["cash_text"][2] == "EUR -4.0M" and len(frames["dates"]) == 4
+    assert case_frames(days, [1] * 4, [0] * 4, [1.0] * 4, str)["breach"] is None
+
+
+def test_motion_is_token_based_and_stops_under_reduced_motion():
+    import re
+
+    css = (ROOT / "ui" / "theme.py").read_text(encoding="utf-8")
+    assert "prefers-reduced-motion: reduce" in css
+    assert (ROOT / "ui" / "motion.py").read_text(encoding="utf-8").count("prefers-reduced-motion: reduce") >= 3
+    assert re.findall(r"(?<![\w}])\d+ms (?!linear)", css) == []

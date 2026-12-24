@@ -39,7 +39,7 @@ from ui.cache import (
     retry_live_market,
 )
 from ui.components import default_inventory_df, default_receivables_df, render_author_panel, section_head
-from ui.state import commit_pending_edits, keep_widget_values
+from ui.state import commit_closed_editors, commit_pending_edits, keep_widget_values
 from ui.treasury_views import TREASURY_DEFAULTS, init_treasury_state, reset_treasury_state
 
 FEED_SAMPLE = "Calibrated Sample (Offline)"
@@ -124,6 +124,16 @@ def run_pending_request() -> None:
         st.toast("All inputs are back to their defaults.")
     elif kind == "config":
         apply_config_bytes(payload)
+
+
+def commit_edits_of_closed_tabs() -> None:
+    """A table is on screen only in its own tab: fold its edits into the book before the tab disappears."""
+    ss = st.session_state
+    open_leaf = {"Collateral": ("tabs_collateral", {"Inventory": "inv_editor", "Receivables": "ar_editor"}),
+                 "Stress": ("tabs_stress", {"Stress sweep": "margin_editor", None: "margin_editor"}),
+                 "Plan": ("tabs_plan", {"Hedging": "basis_editor"})}.get(ss.get("tabs_main"))
+    editor = open_leaf[1].get(ss.get(open_leaf[0])) if open_leaf else None
+    commit_closed_editors({editor} if editor else set())
 
 
 # ---- Sidebar: the facility ------------------------------------------------------------------------------------

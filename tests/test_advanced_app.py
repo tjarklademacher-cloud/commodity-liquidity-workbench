@@ -21,6 +21,8 @@ from core.schemas import (
     LiquidityRegime,
 )
 
+from tests.ui_helpers import open_tab, text_of_all_tabs
+
 ROOT = Path(__file__).resolve().parent.parent
 TABS = ["Overview", "Collateral", "Borrowing base", "Inventory", "Receivables",
         "Stress", "Stress sweep", "Scenario heatmap", "Comparison", "Monte Carlo", "Replays", "Case study 2022",
@@ -47,7 +49,8 @@ def test_legacy_mode_is_default_and_unchanged(app):
     assert not app.exception
     assert app.session_state["model_mode"] == "legacy"
     assert [t.label for t in app.tabs] == TABS
-    text = _text(app)
+    text = text_of_all_tabs(app)
+    assert not app.exception
     assert "-$1.79M" in text and "5th percentile buffer · 5-day" in text
     assert app.session_state["active_regime"] == LiquidityRegime.CRITICAL_SQUEEZE
 
@@ -57,7 +60,8 @@ def test_switch_to_advanced_mode(app):
     app.run()
     assert not app.exception
     assert [t.label for t in app.tabs] == TABS
-    text = _text(app)
+    text = text_of_all_tabs(app)
+    assert not app.exception
     # Default advanced settings at +14%: per-commodity IM with the trigger rule (see PROJECT_CONTEXT.md).
     assert "-$2.61M" in text
     assert "First unfunded day" in text and "Day 3" in text
@@ -87,7 +91,7 @@ def test_advanced_settings_change_the_result(app):
 
 def test_margin_preset_sets_shocks_and_multipliers(app):
     app.session_state["model_mode"] = "advanced"
-    app.run()
+    open_tab(app, "Stress sweep")
     app.selectbox(key="margin_preset").set_value("Cocoa squeeze (+25% cocoa, IM x1.6)").run()
     app.button(key="apply_margin_preset_btn").click().run()
     assert not app.exception
@@ -100,7 +104,7 @@ def test_margin_preset_sets_shocks_and_multipliers(app):
 def test_basis_preset_and_factor_feed(app):
     app.session_state["model_mode"] = "advanced"
     app.session_state["feed_mode"] = "Factor Sample (Synthetic)"
-    app.run()
+    open_tab(app, "Hedging")
     app.selectbox(key="basis_preset").set_value("D. Adverse liquidation (8% discount to futures)").run()
     app.button(key="apply_basis_preset_btn").click().run()
     assert not app.exception
@@ -111,6 +115,7 @@ def test_basis_preset_and_factor_feed(app):
 
 def test_save_active_as_alternative(app):
     assert "compare_alt" not in app.session_state
+    open_tab(app, "Comparison")
     app.button(key="save_alt_btn").click().run()
     assert not app.exception
     alt = ScenarioSpec.model_validate_json(app.session_state["compare_alt"])
@@ -121,7 +126,7 @@ def test_reset_restores_all_advanced_state(app):
     app.session_state["model_mode"] = "advanced"
     app.session_state["ml_cut_pct"] = 50
     app.session_state["cf_horizon"] = 30
-    app.run()
+    open_tab(app, "Comparison")
     app.button(key="save_alt_btn").click().run()
     _settings(app).button(key="reset_btn").click().run()
     assert not app.exception
@@ -231,13 +236,13 @@ def test_damaged_shared_link_changes_nothing():
 
 
 def test_sweep_heatmap_and_briefing_follow_model_mode(app):
-    legacy_text = _text(app)
+    legacy_text = text_of_all_tabs(app)
     assert "Squeeze breakeven 12.09%" in legacy_text and "Critical squeeze 8." in legacy_text
     assert "Advanced engine." not in legacy_text
     app.session_state["model_mode"] = "advanced"
     app.run()
     assert not app.exception
-    text = _text(app)
+    text = text_of_all_tabs(app)
     assert "Squeeze breakeven 11.21%" in text and "Critical squeeze 9." in text
     assert "Advanced engine." in text
     assert "as in the 41-point sweep above" in text

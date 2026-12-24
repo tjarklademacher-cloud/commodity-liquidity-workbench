@@ -25,6 +25,7 @@ from core.schemas import (
     StressScenarioResult,
 )
 from core.stress_engine import build_bb_certificate_csv, build_bb_certificate_json
+from ui.motion import counting_number
 from ui.state import apply_edits
 from ui.theme import (
     AUTHOR,
@@ -33,9 +34,11 @@ from ui.theme import (
     RUNWAY_SOURCES,
     RUNWAY_USES,
     STATUS,
+    display_currency,
     fmt_millions,
     fmt_pct,
     fmt_signed_millions,
+    money_divisor,
     regime_label,
     regime_status,
 )
@@ -133,57 +136,77 @@ def _kpi_html(card: dict[str, Any]) -> str:
 
 
 def _runway_track(label: str, total: float, segments: Sequence[tuple[str, float]], palette: Sequence[str],
-                  scale: float, gap: float = 0.0) -> str:
-    """One bar of the liquidity runway plus its key. Segment widths share `scale` with the other bar."""
-    shown = [(name, amount, palette[i % len(palette)]) for i, (name, amount) in enumerate(segments)]
+                  scale: float, gap: float = 0.0, gap_kind: str = "short") -> str:
+    """One bar of the liquidity runway plus its key. Every segment is drawn, with width 0 if empty, so that the
+    elements persist and glide to their next width. The key names only what is there."""
+    parts = [(name, amount, palette[i % len(palette)]) for i, (name, amount) in enumerate(segments)]
     bars = "".join(f'<span class="seg" style="width:{amount / scale * 100:.3f}%;background:{color};"></span>'
-                   for _, amount, color in shown)
+                   for _, amount, color in parts)
+    bars += f'<span class="gap {gap_kind}" style="width:{gap / scale * 100:.3f}%;"></span>'
     keys = "".join(f'<span class="key"><i style="background:{color};"></i>{html.escape(name)} '
-                   f"<b>{fmt_millions(amount)}</b></span>" for name, amount, color in shown)
-    gap_html = ""
-    if gap:
-        kind, word = ("short", "Short") if gap < 0 else ("left", "Left")
-        gap_html = f'<span class="gap {kind}" style="width:{abs(gap) / scale * 100:.3f}%;"></span>'
-        keys += f'<span class="key"><i class="{kind}"></i>{word} <b>{fmt_millions(abs(gap))}</b></span>'
+                   f"<b>{fmt_millions(amount)}</b></span>" for name, amount, color in parts if amount > 0)
+    if gap > 0:
+        keys += (f'<span class="key"><i class="{gap_kind}"></i>{"Short" if gap_kind == "short" else "Left"} '
+                 f"<b>{fmt_millions(gap)}</b></span>")
     return (f'<div class="track"><div class="track-head"><span>{html.escape(label)}</span>'
-            f'<b>{fmt_millions(total)}</b></div><div class="bar">{bars}{gap_html}</div>'
+            f'<b>{fmt_millions(total)}</b></div><div class="bar">{bars}</div>'
             f'<div class="keys">{keys}</div></div>')
 
 
 def runway_html(sources: Sequence[tuple[str, float]], uses: Sequence[tuple[str, float]]) -> str:
     """Liquidity runway: available cash above, cash calls below, on one scale. The difference is the buffer.
 
-    Amounts are USD; zero items are left out. The gap is drawn on the shorter bar: a shortfall on the
-    available bar, a surplus on the calls bar.
+    Amounts are USD. The gap is drawn on the shorter bar: a shortfall on the available bar, a surplus on the calls
+    bar.
     """
-    src = [(n, v) for n, v in sources if v > 0]
-    use = [(n, v) for n, v in uses if v > 0]
+    src, use = [(n, max(v, 0.0)) for n, v in sources], [(n, max(v, 0.0)) for n, v in uses]
     total_src, total_use = sum(v for _, v in src), sum(v for _, v in use)
     scale = max(total_src, total_use)
     if scale <= 0:
         return ""
     gap = total_src - total_use
     return ('<div class="runway">'
-            + _runway_track("Available", total_src, src, RUNWAY_SOURCES, scale, min(gap, 0.0))
-            + _runway_track("Cash calls", total_use, use, RUNWAY_USES, scale, max(gap, 0.0))
+            + _runway_track("Available", total_src, src, RUNWAY_SOURCES, scale, max(-gap, 0.0), "short")
+            + _runway_track("Cash calls", total_use, use, RUNWAY_USES, scale, max(gap, 0.0), "left")
             + "</div>")
 
 
+def track_change(net_buffer: float) -> float | None:
+    """Difference to the previous headline. It stays on screen until the headline moves again."""
+    ss = st.session_state
+    last = ss.get("_headline")
+    if last is None:
+        ss["_headline"] = (net_buffer, None)
+    elif abs(net_buffer - last[0]) >= 5000:
+        ss["_headline"] = (net_buffer, net_buffer - last[0])
+    return ss["_headline"][1]
+
+
 def render_verdict(primary: dict[str, Any], sources: Sequence[tuple[str, float]],
-                   uses: Sequence[tuple[str, float]]) -> None:
+                   uses: Sequence[tuple[str, float]], change: float | None = None) -> None:
     """Liquidity verdict: the headline buffer, its state and reason, and the runway that produces it.
 
-    `primary` keys: label, value, context (trusted HTML built by the app), status and status_text.
+    `primary` keys: label, amount (USD), context (trusted HTML built by the app), status and status_text.
     """
     color, bg = STATUS[primary["status"]]
-    st.markdown(
-        '<div class="verdict"><div class="headline">'
-        f'<div class="eyebrow">{html.escape(primary["label"])}</div>'
-        f'<div class="value">{html.escape(primary["value"])}</div>'
-        f'<span class="status" style="color:{color};background:{bg};">{html.escape(primary["status_text"])}</span>'
-        f'<div class="context">{primary["context"]}</div></div>{runway_html(sources, uses)}</div>',
-        unsafe_allow_html=True,
-    )
+    text = fmt_signed_millions(primary["amount"])
+    chip = f'<span class="change">{fmt_signed_millions(change)} vs. previous</span>' if change is not None else ""
+    with st.container(key="hero"):
+        st.markdown(
+            f'<div class="verdict"><span class="accent" style="background-color:{color};"></span>'
+            f'<div class="sr-only" role="status">{html.escape(primary["label"])} <div class="value">{text}</div> '
+            f'{html.escape(primary["status_text"])}</div></div>', unsafe_allow_html=True)
+        left, right = st.columns([1, 1.45], gap="large", vertical_alignment="center")
+        with left:
+            st.markdown(f'<div class="eyebrow">{html.escape(primary["label"])}</div>', unsafe_allow_html=True)
+            counting_number(text, primary["amount"] / money_divisor(), display_currency().symbol,
+                            fmt_signed_millions(-1e6)[0], key="hero_number")
+            st.markdown(
+                f'<span class="status" style="color:{color};background-color:{bg};">'
+                f'{html.escape(primary["status_text"])}</span>{chip}<div class="context">{primary["context"]}</div>',
+                unsafe_allow_html=True)
+        with right:
+            st.markdown(runway_html(sources, uses), unsafe_allow_html=True)
 
 
 def render_kpi_row(cards: Sequence[dict[str, Any]]) -> None:

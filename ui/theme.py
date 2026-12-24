@@ -61,6 +61,12 @@ STATUS: dict[str, tuple[str, str]] = {
 
 # Chart marks for the same states: softer than the text colours, which are too heavy for large bars and fills.
 MARK: dict[str, str] = {"healthy": "#3C9A68", "caution": "#D98A3A", "breach": "#D2564E"}
+# Durations in ms. Every use is switched off under prefers-reduced-motion (see the end of the CSS and ui/motion.py).
+MOTION = {"bar": 350, "count": 400, "regime": 250, "tab": 200, "content": 180, "feedback": 100, "hover": 160,
+          "progress": 2500, "case_study": 14000}
+RISE = 8  # px that new content travels while it fades in
+# The six text sizes of the app in px.
+FONT_SIZES = {"small": 12, "body": 13, "lead": 14, "title": 17, "heading": 20, "figure": 26}
 # Quiet series colours shared by every chart, dark to light.
 SLATE = ("#8E9BB0", "#C5CEDB", "#E3E8EF")
 FAN_OUTER, FAN_INNER = "rgba(0, 113, 227, 0.10)", "rgba(0, 113, 227, 0.22)"
@@ -202,6 +208,7 @@ def inject_custom_css() -> None:
     """
     c = COLORS
     sh = SHADOW
+    m = MOTION
     r = RADIUS
     st.markdown(
         f"""
@@ -245,30 +252,49 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 }}
 [data-testid="stTabs"] [role="tab"] {{
   border-radius: 999px; padding: 7px 20px; height: auto; white-space: nowrap; background: transparent;
-  transition: background 200ms {EASE}, box-shadow 200ms {EASE}, transform 120ms {EASE};
+  transition: background {m["tab"]}ms {EASE}, box-shadow {m["tab"]}ms {EASE}, transform {m["hover"]}ms {EASE};
 }}
 [data-testid="stTabs"] [role="tab"] p {{ font-size: 14px; font-weight: 500; color: {c["text_secondary"]};
-  transition: color 200ms {EASE}; }}
+  transition: color {m["tab"]}ms {EASE}; }}
 @media (max-width: 640px) {{ [data-testid="stTabs"] [role="tab"] {{ padding: 6px 8px; }}
   [data-testid="stTabs"] [role="tablist"] {{ gap: 0; }}
   [data-testid="stTabs"] [role="tab"] p {{ font-size: 13px; }} }}
 [data-testid="stTabs"] [role="tab"]:hover {{ background: rgba(255, 255, 255, 0.6); }}
 [data-testid="stTabs"] [role="tab"]:hover p {{ color: {c["text"]}; }}
 [data-testid="stTabs"] [role="tab"]:active {{ transform: scale(0.97); }}
-[data-testid="stTabs"] [role="tab"][aria-selected="true"] {{ background: {c["surface"]}; box-shadow: {sh["control"]}; }}
+/* The white pill is one element that slides to the selected tab. */
+[data-testid="stTabs"] .react-aria-SelectionIndicator {{ display: block; inset: 0; width: 100%; height: 100%;
+  z-index: -1; border-radius: 999px; background: {c["surface"]} !important; box-shadow: {sh["control"]};
+  transition: translate {m["tab"]}ms {EASE}, width {m["tab"]}ms {EASE}; }}
+[data-testid="stTabs"] [data-testid="stTabs"] .react-aria-SelectionIndicator {{ inset: auto 0 0 0; height: 2px;
+  z-index: 0; border-radius: 2px; background: {c["accent"]} !important; box-shadow: none; }}
 [data-testid="stTabs"] [role="tab"][aria-selected="true"] p {{ color: {c["text"]}; font-weight: 600; }}
 [data-testid="stTabs"] [role="tab"]:focus-visible {{ outline: none; box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.35); }}
-[data-testid="stTabs"] [data-baseweb="tab-highlight"], [data-testid="stTabs"] [data-baseweb="tab-border"],
-[data-testid="stTabs"] .react-aria-SelectionIndicator {{ display: none; }}
+[data-testid="stTabs"] [data-baseweb="tab-highlight"], [data-testid="stTabs"] [data-baseweb="tab-border"] {{ display: none; }}
 [data-testid="stTabs"] [role="tabpanel"] {{ padding-top: 14px; }}
+/* New content fades in with a small rise. Elements that only change value stay in place and do not move. */
+[role="tabpanel"] [class*="st-key-panel_"], [role="tabpanel"] .kpi, [role="tabpanel"] .st-key-hero {{
+  transition: opacity {m["content"]}ms ease-out, transform {m["content"]}ms ease-out; }}
+@starting-style {{
+  [role="tabpanel"] [class*="st-key-panel_"], [role="tabpanel"] .kpi, [role="tabpanel"] .st-key-hero {{
+    opacity: 0; transform: translateY({RISE}px); }}
+}}
+
+/* Loading: a thin line answers at once and old values dim until the new ones arrive. */
+[data-testid="stApp"]::before {{ content: ""; position: fixed; top: 0; left: 0; height: 3px; width: 0; opacity: 0;
+  background: {c["accent"]}; z-index: 1000000; pointer-events: none;
+  transition: opacity {m["tab"]}ms ease-out, width 0ms linear {m["tab"]}ms; }}
+[data-testid="stApp"][data-test-script-state="running"]::before {{ width: 92%; opacity: 1;
+  transition: opacity {m["feedback"]}ms ease-out, width {m["progress"]}ms ease-out; }}
+[data-testid="stStatusWidget"] {{ display: none; }}
+[data-testid="stElementContainer"][data-stale="true"] {{ opacity: 0.55 !important;
+  transition: opacity {m["feedback"]}ms ease-out !important; }}
 [data-testid="stTabs"] [data-testid="stTabs"] [role="tablist"] {{ position: static; z-index: auto; width: 100%; gap: 4px 22px;
   padding: 0 4px; margin-bottom: 4px; border-radius: 0; background: none; clip-path: none; box-shadow: inset 0 -1px 0 {c["border"]}; }}
 [data-testid="stTabs"] [data-testid="stTabs"] [role="tab"] {{ padding: 6px 0 10px 0; border-radius: 0;
   background: none; box-shadow: none; }}
 [data-testid="stTabs"] [data-testid="stTabs"] [role="tab"] p {{ color: {c["muted"]}; }}
 [data-testid="stTabs"] [data-testid="stTabs"] [role="tab"]:hover p {{ color: {c["text"]}; }}
-[data-testid="stTabs"] [data-testid="stTabs"] [role="tab"][aria-selected="true"] {{
-  box-shadow: inset 0 -2px 0 {c["accent"]}; }}
 [data-testid="stTabs"] [data-testid="stTabs"] [role="tab"][aria-selected="true"] p {{ color: {c["text"]}; }}
 [data-testid="stTabs"] [data-testid="stTabs"] [role="tab"]:focus-visible {{ border-radius: 6px;
   box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.35); }}
@@ -276,9 +302,8 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 /* Panels: one white card per analytical block. Panels side by side in a row share the row height. */
 [class*="st-key-panel_"] {{
   background: {c["surface"]}; border: none; border-radius: {r["panel"]}px; padding: 22px 24px;
-  box-shadow: {sh["card"]}; transition: box-shadow 260ms {EASE}, transform 260ms {EASE};
+  box-shadow: {sh["card"]};
 }}
-[class*="st-key-panel_"]:hover {{ box-shadow: {sh["raised"]}; }}
 [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:last-child:has(> [class*="st-key-panel_"]) {{
   flex: 1 1 auto;
 }}
@@ -301,10 +326,10 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 
 /* Expanders: soft rounded cards with a gentle hover. */
 [data-testid="stExpander"] details {{ border: none; border-radius: {r["card"] - 4}px; background: {c["surface"]};
-  box-shadow: {sh["card"]}; transition: box-shadow 220ms {EASE}; overflow: hidden; }}
+  box-shadow: {sh["card"]}; transition: box-shadow {m["tab"]}ms {EASE}; overflow: hidden; }}
 [data-testid="stExpander"] details:hover {{ box-shadow: {sh["raised"]}; }}
 [data-testid="stExpander"] summary {{ font-size: 13px; font-weight: 500; color: {c["text_secondary"]};
-  padding-top: 12px; padding-bottom: 12px; transition: color 160ms {EASE}; }}
+  padding-top: 12px; padding-bottom: 12px; transition: color {m["hover"]}ms {EASE}; }}
 [data-testid="stExpander"] summary:hover {{ color: {c["accent"]}; }}
 [data-testid="stSidebar"] [data-testid="stExpander"] details {{ box-shadow: none; background: {c["neutral_light"]}; }}
 
@@ -312,8 +337,8 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"], [data-testid="stDownloadButton"] button,
 [data-testid="stBaseButton-tertiary"], [data-testid="stFormSubmitButton"] button {{
   border-radius: 999px; font-weight: 500; padding-left: 18px; padding-right: 18px;
-  transition: transform 160ms {EASE}, box-shadow 200ms {EASE}, background-color 200ms {EASE},
-    border-color 200ms {EASE}, filter 200ms {EASE};
+  transition: transform {m["hover"]}ms {EASE}, box-shadow {m["tab"]}ms {EASE}, background-color {m["tab"]}ms {EASE},
+    border-color {m["tab"]}ms {EASE}, filter {m["tab"]}ms {EASE};
 }}
 [data-testid="stBaseButton-primary"], [data-testid="stDownloadButton"] button[kind="primary"] {{
   box-shadow: 0 1px 2px rgba(0, 113, 227, 0.25), 0 4px 12px rgba(0, 113, 227, 0.18);
@@ -333,22 +358,22 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 
 /* Inputs: rounded fields with the macOS blue focus ring. */
 [data-baseweb="input"], [data-baseweb="select"] > div, [data-baseweb="textarea"], [data-testid="stNumberInputContainer"] {{
-  border-radius: {r["control"]}px; transition: box-shadow 180ms {EASE}, border-color 180ms {EASE};
+  border-radius: {r["control"]}px; transition: box-shadow {m["hover"]}ms {EASE}, border-color {m["hover"]}ms {EASE};
 }}
 [data-testid="stNumberInputContainer"]:focus-within, [data-baseweb="input"]:focus-within,
 [data-baseweb="select"] > div:focus-within, [data-baseweb="textarea"]:focus-within {{
   box-shadow: 0 0 0 4px rgba(0, 113, 227, 0.16);
 }}
 [data-testid="stNumberInputStepDown"], [data-testid="stNumberInputStepUp"] {{ border-radius: 999px;
-  transition: background-color 160ms {EASE}; }}
+  transition: background-color {m["hover"]}ms {EASE}; }}
 
 /* Sliders: a larger white thumb with a soft shadow, like a system slider. */
 [data-testid="stSlider"] [role="slider"] {{ width: 20px; height: 20px; background: {c["surface"]};
-  border: 0.5px solid rgba(0, 0, 0, 0.06); box-shadow: {sh["control"]}; transition: transform 160ms {EASE}; }}
+  border: 0.5px solid rgba(0, 0, 0, 0.06); box-shadow: {sh["control"]}; transition: transform {m["hover"]}ms {EASE}; }}
 [data-testid="stSlider"] [role="slider"]:hover {{ transform: scale(1.08); }}
 
 /* Radios and checkboxes get a hover tint so every option reads as clickable. */
-[data-testid="stRadio"] label, [data-testid="stCheckbox"] label {{ border-radius: 999px; transition: opacity 160ms {EASE}; }}
+[data-testid="stRadio"] label, [data-testid="stCheckbox"] label {{ border-radius: 999px; transition: opacity {m["hover"]}ms {EASE}; }}
 [data-testid="stRadio"] label:hover, [data-testid="stCheckbox"] label:hover {{ opacity: 0.8; }}
 
 /* Tables, alerts and popovers share the rounded language. */
@@ -403,21 +428,29 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 .dot {{ display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px;
   vertical-align: 1px; }}
 
-/* Verdict: the headline buffer on the left, the runway that produces it on the right, one dark surface. */
-.verdict {{
-  display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 1.45fr); gap: 28px 44px; align-items: center;
-  padding: 30px 34px; margin: 0 0 14px 0; border-radius: {r["hero"]}px; color: #FFFFFF;
+/* Hero: the headline buffer on the left, the runway that produces it on the right, one dark surface. */
+.st-key-hero {{
+  position: relative; overflow: hidden; padding: 28px 34px; border-radius: {r["hero"]}px; color: #FFFFFF;
   background: radial-gradient(900px 340px at 100% 0%, rgba(90, 162, 240, 0.24), transparent 60%),
     linear-gradient(135deg, {c["hero_start"]} 0%, {c["hero_end"]} 100%);
   box-shadow: 0 10px 32px rgba(10, 20, 38, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
 }}
-.verdict .eyebrow {{ font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.72); line-height: 1.4; }}
-.verdict .value {{ font-size: clamp(42px, 5.2vw, 64px); font-weight: 700; letter-spacing: -0.045em; line-height: 1.08;
-  margin: 4px 0 10px 0; white-space: nowrap; }}
-.verdict .status {{ display: inline-block; font-size: 12px; font-weight: 600; padding: 4px 12px;
+.st-key-hero [data-testid="stHorizontalBlock"] {{ gap: 24px 44px; }}
+.st-key-hero [data-testid="stVerticalBlock"] {{ gap: 4px; }}
+.st-key-hero [data-testid="stMarkdownContainer"] {{ margin-bottom: 0; }}
+.st-key-hero > [data-testid="stElementContainer"]:first-child {{ position: static; }}
+.st-key-hero .accent {{ position: absolute; left: 0; top: 0; bottom: 0; width: 6px;
+  transition: background-color {m["regime"]}ms ease-out; }}
+.st-key-hero .eyebrow {{ font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.72); line-height: 1.4; }}
+.st-key-hero .status {{ display: inline-block; font-size: 12px; font-weight: 600; padding: 4px 12px;
   border-radius: 999px; }}
-.verdict .context {{ font-size: 13.5px; line-height: 1.5; color: rgba(255, 255, 255, 0.80); margin-top: 12px;
+.st-key-hero .change {{ display: inline-block; font-size: 12px; font-weight: 600; padding: 4px 12px; margin-left: 8px;
+  border-radius: 999px; color: #FFFFFF; background: rgba(255, 255, 255, 0.14); font-variant-numeric: tabular-nums; }}
+.st-key-hero .status, .regime-pill, .summary-strip .badge {{
+  transition: background-color {m["regime"]}ms ease-out, color {m["regime"]}ms ease-out; }}
+.st-key-hero .context {{ font-size: 13px; line-height: 1.5; color: rgba(255, 255, 255, 0.80); margin-top: 10px;
   max-width: 52ch; }}
+.sr-only {{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }}
 .runway {{ display: flex; flex-direction: column; gap: 22px; min-width: 0; }}
 .runway .track-head {{ display: flex; justify-content: space-between; font-size: 13px;
   color: rgba(255, 255, 255, 0.80); margin-bottom: 7px; }}
@@ -426,6 +459,8 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
   background: rgba(255, 255, 255, 0.07); }}
 .runway .seg {{ display: block; height: 100%; flex: none; box-shadow: inset -2px 0 0 {c["hero_start"]}; }}
 .runway .gap {{ display: block; flex: none; height: 100%; }}
+/* Bars glide to their new width. Every segment is always in the page, with width 0 when empty. */
+.runway .seg, .runway .gap {{ transition: width {m["bar"]}ms ease-out; }}
 .runway .gap.short, .runway .key i.short {{ background: repeating-linear-gradient(135deg, #FF6961 0 5px, #C93F39 5px 10px); }}
 .runway .gap.left {{ background: rgba(82, 199, 134, 0.30); box-shadow: inset 0 0 0 1.5px #52C786;
   border-radius: 0 9px 9px 0; }}
@@ -435,8 +470,7 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 .runway .key {{ white-space: nowrap; }}
 .runway .key b {{ color: #FFFFFF; font-weight: 600; font-variant-numeric: tabular-nums; }}
 .runway .key i {{ display: inline-block; width: 8px; height: 8px; border-radius: 3px; margin-right: 5px; }}
-@media (max-width: 1100px) {{ .verdict {{ grid-template-columns: minmax(0, 1fr); padding: 26px 26px; }} }}
-@media (max-width: 480px) {{ .verdict {{ padding: 22px 18px; border-radius: 22px; }} }}
+@media (max-width: 480px) {{ .st-key-hero {{ padding: 22px 18px; border-radius: 22px; }} }}
 
 /* Metric rows: the layout depends on the card count (n-class) and the row's own width, so no row ends with an
    orphan card. A 12-column grid lets five cards split 2 + 3 and seven split 4 + 3. */
@@ -468,9 +502,8 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 .kpi {{
   container-type: inline-size; position: relative; display: flex; flex-direction: column; overflow: hidden;
   background: {c["surface"]}; border: none; border-radius: {r["card"]}px; padding: 18px 20px;
-  min-width: 0; box-shadow: {sh["card"]}; transition: transform 260ms {EASE}, box-shadow 260ms {EASE};
+  min-width: 0; box-shadow: {sh["card"]};
 }}
-.kpi:hover {{ transform: translateY(-3px); box-shadow: {sh["raised"]}; }}
 .kpi .eyebrow {{ font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
   color: {c["muted"]}; line-height: 1.35; min-width: 0; }}
 .kpi .value {{ font-size: clamp(17px, 13cqi, 26px); font-weight: 650; color: {c["text"]}; margin-top: 10px;
@@ -519,8 +552,15 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 .provenance {{ font-size: 12.5px; color: {c["muted"]}; margin: 0 0 6px 0; line-height: 1.5; }}
 .author {{ font-size: 12px; color: {c["text_secondary"]}; line-height: 1.5; }}
 .author .name {{ font-weight: 600; color: {c["text"]}; font-size: 13px; }}
-.author a {{ color: {c["accent"]}; text-decoration: none; transition: opacity 160ms {EASE}; }}
+.author a {{ color: {c["accent"]}; text-decoration: none; transition: opacity {m["hover"]}ms {EASE}; }}
 .author a:hover {{ opacity: 0.7; }}
+
+/* Reduced motion: no transition, no smooth scrolling, no lift anywhere. */
+@media (prefers-reduced-motion: reduce) {{
+  html {{ scroll-behavior: auto; }}
+  *, *::before, *::after {{ transition: none !important; animation: none !important; }}
+  button:hover, button:active, [role="tab"]:active {{ transform: none !important; }}
+}}
 </style>
         """,
         unsafe_allow_html=True,

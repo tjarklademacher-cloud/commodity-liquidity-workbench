@@ -29,6 +29,8 @@ from ui.charts import (
     build_volatility_history_chart,
 )
 
+from tests.ui_helpers import open_tab, page_text, text_of_all_tabs
+
 ROOT = Path(__file__).resolve().parent.parent
 FORBIDDEN_CORE_IMPORTS = ("streamlit", "plotly")
 
@@ -267,7 +269,7 @@ def test_app_inventory_edit_flows_downstream(app):
 def test_app_monte_carlo_controls(app):
     app.session_state["mc_horizon"] = 10
     app.session_state["mc_sims"] = 1000
-    app.run()
+    open_tab(app, "Stress sweep")
     assert len(app.exception) == 0
     assert "5th percentile buffer · 10-day" in " ".join(m.value for m in app.markdown)
     assert "1,000 paths, 10-day" in " ".join(m.value for m in app.markdown)
@@ -281,6 +283,7 @@ def test_app_per_commodity_override_runs(app):
 
 
 def test_app_hedging_scope_change(app):
+    open_tab(app, "Hedging")
     app.selectbox(key="hedge_scope").set_value("KC=F").run()
     assert len(app.exception) == 0
     assert "Liquidity-optimal ratio" in " ".join(m.value for m in app.markdown)
@@ -295,6 +298,7 @@ def test_app_crisis_replay_offline_is_graceful(app, monkeypatch):
     monkeypatch.setattr(ui.cache, "fetch_episode_closes", offline)
     ui.cache.cached_episode_closes.clear()
     ui.cache.cached_crisis_replay.clear()
+    open_tab(app, "Replays")
     app.selectbox(key="replay_source").set_value("cocoa_2024").run()
     assert len(app.exception) == 0
     assert any("could not be loaded" in i.value for i in app.info)
@@ -340,6 +344,7 @@ def test_app_reporting_currency_and_funding_plan(app):
     assert len(app.exception) == 0
     text = " ".join(m.value for m in app.markdown)
     assert "\u20ac" in text and "Currency" in text
+    open_tab(app, "Funding plan")
     app.radio(key="cfp_target").set_value("worst").run()
     assert len(app.exception) == 0
     assert "Lademacher Commodities" in text
@@ -360,9 +365,10 @@ def test_sources_uses_total_matches_net_buffer_with_margin_line(market, position
 
 def test_overview_has_one_headline_and_labelled_probabilities(app):
     """Static stress is the only headline; daily figures sit in their own block; probabilities say what they count."""
-    text = " ".join(m.value for m in app.markdown)
+    text = page_text(app)
     assert text.count('class="verdict"') == 1
     assert "And day by day?" in text and "so its figures differ" in text
+    text += text_of_all_tabs(app)
     assert "Runs short within 20 days, from today&#x27;s prices" in text
     for vague in ("Probability of a breach", "P(critical squeeze)", "P(breach)", "LaR 95%", "Sufficient alone"):
         assert vague not in text, vague

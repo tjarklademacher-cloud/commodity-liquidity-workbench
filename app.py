@@ -9,8 +9,9 @@ from core.data_feed import file_stamp, is_synthetic
 from ui import views
 from ui.advanced_views import MODEL_LABELS, apply_shared_token
 from ui.cache import cached_fx_rate, market_data_status
-from ui.components import methodology_drawer, render_header, render_regime_pill, render_summary_strip
+from ui.components import methodology_drawer, render_header, render_regime_pill, render_summary_strip, track_change
 from ui.controls import (
+    commit_edits_of_closed_tabs,
     init_session_state,
     load_market,
     render_config_feedback,
@@ -41,6 +42,8 @@ def main() -> None:
         ss["_applied_share_token"] = shared
         apply_shared_token(ss, shared)
 
+    commit_edits_of_closed_tabs()
+
     terms = sidebar_facility_terms()
     header = st.container(key="page_header")
     parallel_shock, per_commodity, pill = scenario_bar()
@@ -57,6 +60,7 @@ def main() -> None:
     view = View(terms, market, parallel_shock, per_commodity, currency)
     ss["active_regime"] = str(view.active_regime)
     ss["active_spec_json"] = view.active_spec.model_dump_json()
+    change = track_change(view.active_nlb)
     render_regime_pill(pill, view.active_regime)
 
     with header:
@@ -85,12 +89,14 @@ def main() -> None:
                         *view.cashflow_errors):
             st.warning(message)
 
+    # Only the open tab is drawn and computed. Its widgets and table edits survive (see ui/state.py).
     # Five sections right under the scenario bar; each one with several views has its own row of sub-tabs. The full
     # headline belongs to Overview, the others carry it as one line so their content starts near the top.
     tab_overview, sec_collateral, sec_stress, sec_treasury, sec_plan = st.tabs(
         ["Overview", "Collateral", "Stress", "Treasury", "Plan"], key="tabs_main", on_change="rerun")
-    with tab_overview:
-        views.view_overview(view)
+    if tab_overview.open:
+        with tab_overview:
+            views.view_overview(view, change)
     sections = (
         (sec_collateral, "tabs_collateral", (("Borrowing base", views.view_borrowing_base),
                                              ("Inventory", views.view_inventory),
@@ -104,11 +110,13 @@ def main() -> None:
     )
     for section, key, leaves in sections:
         with section:
-            render_summary_strip(view.active_nlb, view.active_regime, view.scenario)
+            if section.open:
+                render_summary_strip(view.active_nlb, view.active_regime, view.scenario)
             tabs = st.tabs([label for label, _ in leaves], key=key, on_change="rerun")
         for tab, (_, draw) in zip(tabs, leaves):
-            with tab:
-                draw(view)
+            if section.open and tab.open:
+                with tab:
+                    draw(view)
     views.page_footer(view, MODEL_LABELS[view.model_mode])
 
 

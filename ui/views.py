@@ -96,6 +96,7 @@ from ui.theme import (
     polish_figure,
     regime_label,
     regime_status,
+    set_display_currency,
 )
 from ui.view_model import View
 
@@ -143,17 +144,17 @@ def _in_use(v: View) -> str:
     return "" if v.advanced else " Used when the model mode is Advanced."
 
 
-def render_headline(v: View) -> None:
+def render_headline(v: View, change: float | None) -> None:
     """The verdict: the one headline of the app, with the bars that produce it."""
     sources, uses = v.runway_bars
     render_verdict(
         {
             "label": f"Net liquidity buffer · {v.scenario}",
-            "value": fmt_signed_millions(v.active_nlb),
+            "amount": v.active_nlb,
             "status": v.status, "status_text": regime_label(v.active_regime),
             "context": f"{v.explanation} No-shock baseline {fmt_signed_millions(v.baseline_buffer)}.",
         },
-        sources, uses,
+        sources, uses, change,
     )
 
 
@@ -302,11 +303,11 @@ def breakeven_sentence(v: View) -> str:
     return f"{up}; {down}."
 
 
-def view_overview(v: View) -> None:
+def view_overview(v: View, change: float | None = None) -> None:
     """Three steps: can we pay, when does it break, what fixes it. Daily figures follow in their own block."""
     render_intro()
     step_head(1, "Can we pay?")
-    render_headline(v)
+    render_headline(v, change)
 
     step_head(2, "When does it break?", breakeven_sentence(v))
     chart(build_buffer_profile_chart(v.view_sweep, None if v.is_custom else v.parallel_shock), "chart_profile",
@@ -328,6 +329,14 @@ def view_overview(v: View) -> None:
         st.button("Open the funding plan", key="goto_plan", on_click=_open_tab,
                   args=("Plan", "tabs_plan", "Funding plan"), icon=":material/arrow_forward:")
 
+    _day_by_day(v)
+    st.button("Open daily cash", key="goto_treasury", on_click=_open_tab,
+              args=("Treasury", "tabs_treasury", "Daily cash"), icon=":material/arrow_forward:")
+
+
+@st.fragment
+def _day_by_day(v: View) -> None:
+    set_display_currency(v.currency)
     render_overview_projection(v.positions, v.receivables, v.market.snapshot, v.terms, v.margin_settings,
                                v.market.prices_df, v.inputs, v.stress.shocks_map)
 
@@ -337,16 +346,24 @@ def view_comparison(v: View) -> None:
     risk_drivers_panel(v)
 
 
+# Settings inside these views belong to them alone, so changing one reruns the view and not the page. A fragment runs
+# in its own context, which is why it sets the reporting currency again.
+
+@st.fragment
 def view_daily_cash(v: View) -> None:
+    set_display_currency(v.currency)
     render_treasury_tab(v.inputs, v.positions, v.receivables, v.market.snapshot, v.terms, v.margin_settings,
                         v.market.prices_df, v.stress.shocks_map, v.scenario, is_synthetic(v.market))
 
 
+@st.fragment
 def view_credit(v: View) -> None:
+    set_display_currency(v.currency)
     render_credit_tab(v.inputs, v.positions, v.receivables, v.market.snapshot, v.terms, v.margin_settings,
                       v.market.prices_df, v.stress.shocks_map)
 
 
+@st.fragment
 def view_case_study(v: View) -> None:
     render_case_study_tab()
 
@@ -667,11 +684,17 @@ def view_funding_plan(v: View) -> None:
 
 
 def view_monte_carlo(v: View) -> None:
-    ss = st.session_state
     with st.expander("Calibration and simulation settings" + ("" if v.advanced else " (advanced model)")):
         render_simulation_settings()
         st.caption("Calibration window and method drive the cash-flow simulation and the provenance panel. The "
                    "percentile buffers below always use the full loaded history." + _in_use(v))
+    _monte_carlo_results(v)
+
+
+@st.fragment
+def _monte_carlo_results(v: View) -> None:
+    set_display_currency(v.currency)
+    ss = st.session_state
     render_kpi_row(
         [
             {"label": "5th percentile buffer", "value": fmt_signed_millions(v.mc.p05_net_buffer),
