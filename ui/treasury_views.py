@@ -46,6 +46,7 @@ from ui.theme import (
     money_divisor,
     money_unit,
     polish_figure,
+    plural,
 )
 from ui.treasury_charts import (
     build_case_liquidity_chart,
@@ -197,10 +198,11 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
         {"label": "Restricted margin collateral", "value": fmt_millions(run.ledger["restricted_cash"][0, 0]),
          "context": "posted initial margin; it cannot pay obligations"},
         {"label": "Minimum available liquidity", "value": fmt_signed_millions(d["min_liquidity"]),
-         "context": f"on {d['min_liquidity_date']}", "status": "breach" if d["min_liquidity"] < 0 else None,
+         "context": f"on business day {d['min_liquidity_day']}", "status": "breach" if d["min_liquidity"] < 0 else None,
          "status_text": "Below zero"},
         {"label": "Peak unfunded requirement", "value": fmt_millions(d["peak_funding"]),
-         "context": f"first breach {d['first_breach_date'] or 'none'}; {d['breach_days']} breach days",
+         "context": (f"first on business day {d['first_breach_day']}; unfunded on {plural(d['breach_days'], 'day')}"
+                     if d["first_breach_day"] else "every day is funded"),
          "status": "breach" if d["peak_funding"] > 0 else None, "status_text": "Unfunded"},
         {"label": "Peak cumulative VM paid", "value": fmt_millions(d["peak_cum_vm_paid"]),
          "context": f"peak initial margin posted {fmt_millions(d['peak_im'])}"},
@@ -405,10 +407,10 @@ def render_overview_projection(positions, receivables, snapshot, terms, margin, 
         section_head("And day by day?", day_by_day_reason(ts))
         render_kpi_row([
             {"label": "Lowest liquidity in this scenario", "value": fmt_signed_millions(d["min_liquidity"]),
-             "context": f"On {d['min_liquidity_date']}: cash, funds in transit and undrawn revolver",
+             "context": f"On business day {d['min_liquidity_day']}: cash, funds in transit and undrawn revolver",
              "status": "breach" if d["min_liquidity"] < 0 else None, "status_text": "Below zero"},
             {"label": "Largest unfunded day in this scenario", "value": fmt_millions(d["peak_funding"]),
-             "context": f"First unfunded day {d['first_breach_date']}" if d["first_breach_date"]
+             "context": f"First unfunded day: business day {d['first_breach_day']}" if d["first_breach_day"]
                         else f"Every day is funded over {ts.horizon_days} business days"},
             {"label": f"Out of liquidity within {mc.horizon_days} business days, from today's prices",
              "value": fmt_pct(mc.metrics.prob_out_of_liquidity, 1),

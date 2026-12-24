@@ -26,6 +26,18 @@ FX_TICKERS: dict[str, str] = {"EUR": "EURUSD=X", "GBP": "GBPUSD=X", "CHF": "CHFU
 FX_FALLBACK: dict[str, float] = {"EUR": 1.096972, "GBP": 1.308644, "CHF": 1.184694}
 FX_FALLBACK_DATE = "2026-11-20"
 LIVE_TIMEOUT_SECONDS = 10
+SYNTHETIC_PRICES = "Synthetic sample prices"
+OBSERVED_LABELS = ("Live", "Custom")     # prefixes of `source_label` for prices that are not synthetic
+
+
+def is_synthetic(market: MarketLoadResult) -> bool:
+    """True unless the prices are live or were uploaded by the user."""
+    return market.used_fallback or not market.source_label.startswith(OBSERVED_LABELS)
+
+
+def file_stamp(market: MarketLoadResult) -> str:
+    """File name part: the price date, or `sample` for synthetic prices."""
+    return "sample" if is_synthetic(market) else market.as_of_date.replace("-", "")
 
 SAMPLE_CALIBRATION: dict[str, dict[str, float]] = {
     "GC=F": {"start": 2380.0, "target_end": 2710.0, "annual_vol": 0.155, "drift": 0.10},
@@ -181,9 +193,9 @@ def load_sample_market_data(
     raw = pd.read_csv(path)
     return _build_load_result(
         raw,
-        source_label="Calibrated Sample (Offline)",
+        source_label=SYNTHETIC_PRICES,
         winsorize_sigma=winsorize_sigma,
-        status_message=f"Calibrated seed=42 sample series loaded from {path.name}.",
+        status_message="Synthetic prices made for this demo (random series, seed 42). Not market prices.",
     )
 
 

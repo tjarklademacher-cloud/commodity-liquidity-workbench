@@ -183,6 +183,8 @@ def deterministic_summary(run: TreasuryRun, path: int = 0) -> dict[str, float | 
     return {
         "min_liquidity": float(s["min_liquidity"][path]),
         "min_liquidity_date": run.dates[int(s["argmin_day"][path])].strftime("%Y-%m-%d"),
+        "min_liquidity_day": int(s["argmin_day"][path]),
+        "first_breach_day": fb or None,
         "deterioration": float(s["deterioration"][path]),
         "peak_funding": float(s["peak_funding"][path]),
         "first_breach_date": run.dates[fb].strftime("%Y-%m-%d") if fb else None,

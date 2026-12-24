@@ -22,7 +22,7 @@ from core.borrowing_base import calculate_borrowing_base, compare_concentration_
 from core.cashflow_engine import deterministic_paths, ledger_frame, run_cashflow_ledger
 from core.market_calibration import percentile_interval
 from core.scenario_comparison import compare_scenarios, encode_share_token
-from core.data_feed import DEFAULT_SAMPLE_CSV_PATH
+from core.data_feed import DEFAULT_SAMPLE_CSV_PATH, file_stamp, is_synthetic
 from core.haircuts import compute_portfolio_inventory
 from core.schemas import (
     CAP_TIER_OPTIONS,
@@ -354,7 +354,7 @@ def sidebar_market_feed() -> MarketLoadResult:
         )
         sample = cached_sample_market(winsorize)
         if uploaded is None:
-            market = sample.model_copy(update={"status_message": "No file uploaded yet; showing the bundled sample."})
+            market = sample.model_copy(update={"status_message": "No file uploaded yet; showing synthetic sample prices."})
         else:
             try:
                 market = cached_custom_market(uploaded.getvalue(), winsorize)
@@ -362,8 +362,8 @@ def sidebar_market_feed() -> MarketLoadResult:
                 market = sample.model_copy(
                     update={
                         "used_fallback": True,
-                        "source_label": "Calibrated Sample (Upload Fallback)",
-                        "status_message": f"Uploaded CSV rejected ({exc}). Using the bundled sample.",
+                        "source_label": "Synthetic sample prices (upload rejected)",
+                        "status_message": f"Uploaded CSV rejected ({exc}). Using synthetic sample prices.",
                     }
                 )
     elif mode == FEED_FACTOR:
@@ -658,7 +658,7 @@ def main() -> None:
                 ("Cap tier", f"{terms.concentration_cap_pct:.1%}"),
                 ("Monte Carlo", f"{n_sims:,} paths, {horizon}-day"),
                 ("Commodities", str(len(positions))),
-                ("Prices as of", market.as_of_date),
+                *([] if is_synthetic(market) else [("Prices as of", market.as_of_date)]),
                 ("Currency", ccy_code if ccy_code == "USD"
                  else f"{ccy_code} at {fx_rate:.4f} USD ({fx_source}, {fx_date})"),
             ],
@@ -761,7 +761,7 @@ def main() -> None:
         with col_btn:
             st.download_button(
                 "Committee report", data=lambda: build_report_html(*report_args, **report_kwargs),
-                file_name=f"liquidity_report_{market.as_of_date.replace('-', '')}_{ccy_code}.html",
+                file_name=f"liquidity_report_{file_stamp(market)}_{ccy_code}.html",
                 mime="text/html", width="stretch", key="dl_report", type="primary",
             )
         chart(build_buffer_profile_chart(view_sweep, None if is_custom else parallel_shock), "chart_profile",
@@ -1000,7 +1000,7 @@ def main() -> None:
             )
             st.download_button(
                 "Download sweep (CSV, full precision)", data=sweep_df.to_csv(index=False),
-                file_name=f"stress_sweep_{'advanced_' if advanced else ''}{market.as_of_date.replace('-', '')}.csv",
+                file_name=f"stress_sweep_{'advanced_' if advanced else ''}{file_stamp(market)}.csv",
                 mime="text/csv", key="dl_sweep",
             )
         stress_methodology_expander()
@@ -1072,8 +1072,8 @@ def main() -> None:
                              column_config={"Horizon vol": st.column_config.NumberColumn(
                                                 f"{mc.horizon_days}d vol", format="%.2f%%"),
                                             "Worst-path move": st.column_config.NumberColumn(format="%+.2f%%")})
-        if market_data_status(market)[0].startswith("Bundled"):
-            provenance_note("The bundled sample draws each commodity independently, so correlations are near "
+        if is_synthetic(market) and not market.source_label.startswith("Factor"):
+            provenance_note("The synthetic sample draws each commodity independently, so correlations are near "
                             "zero. Switch to the live feed for observed co-movement.")
 
         with panel("runway"):
@@ -1130,8 +1130,7 @@ def main() -> None:
         with col_prov:
             with panel("provenance"):
                 section_head("Data provenance", "What the simulation is calibrated on.")
-                render_provenance(market, calibration, synthetic=not market.source_label.startswith(("Live", "Custom"))
-                                  or market.used_fallback)
+                render_provenance(market, calibration, synthetic=is_synthetic(market))
         with col_cal:
             with panel("calibrated_vols"):
                 section_head("Calibrated volatility", f"{calibration.window_label} window, annualized.")
@@ -1154,8 +1153,7 @@ def main() -> None:
                                 config=PLOTLY_CONFIG, key="chart_backtest")
             provenance_note("Counterfactual: today's hedge book applied to past price moves of the active feed. "
                             + bt.note + (" The bundled feeds are synthetic, so this checks internal consistency "
-                                         "only, not real-world performance." if not market.source_label.startswith(
-                                             ("Live", "Custom")) or market.used_fallback else ""))
+                                         "only, not real-world performance." if is_synthetic(market) else ""))
 
     with tab_hedge:
         scope_names = {ALL_COMMODITIES: "All commodities together",
@@ -1247,7 +1245,7 @@ def main() -> None:
     with tab_hedge:
         render_mo_frontier(inputs, margin_settings, market.prices_df, scope)
 
-    synthetic_feed = not market.source_label.startswith(("Live", "Custom")) or market.used_fallback
+    synthetic_feed = is_synthetic(market)
     with tab_treasury:
         render_treasury_tab(inputs, positions, receivables, market.snapshot, terms, margin_settings,
                             market.prices_df, stress.shocks_map, scenario, synthetic_feed)
@@ -1314,10 +1312,10 @@ def main() -> None:
                 st.plotly_chart(localize_figure(build_ledger_chart(ledger_df, terms)), width="stretch", theme=None,
                                 config=PLOTLY_CONFIG, key="chart_ledger")
                 with st.expander("Daily ledger table"):
-                    render_ledger_table(ledger_df, market.as_of_date.replace("-", ""))
+                    render_ledger_table(ledger_df, file_stamp(market))
                     st.caption("Daily order: price move and margin settlement, collections, interest, borrowing base "
                                "and cure, funding arrivals, repayments, new requests, shortfall. Collections follow "
-                               "an illustrative rule: current invoices at invoice terms, overdue ones after the "
+                               "an illustrative rule: current invoices on their due date, overdue ones after the "
                                "overdue delay, ineligible or listed buyers not at all.")
         else:
             provenance_note("Switch Model mode to Advanced in the sidebar for the daily cash-flow ledger: funding "
@@ -1326,7 +1324,7 @@ def main() -> None:
     extras = ScenarioSpec(name="Saved extras", im_multipliers=user_mults, basis_shocks=basis_shocks,
                           liquidation_discounts=liq_discounts, margin_line_cut_pct=ml_cut)
     sidebar_configuration(build_config(positions, receivables, terms, settings.margin, basis_map, extras, cf_settings),
-                          market.as_of_date.replace("-", ""))
+                          file_stamp(market))
     sidebar_reset()
     render_author_panel()
 
@@ -1377,7 +1375,7 @@ def main() -> None:
             elif market.source_label.startswith("Custom"):
                 source_note = "Prices: uploaded CSV."
             else:
-                source_note = "Prices: bundled calibrated sample (synthetic series, not observed market history)."
+                source_note = "Prices: synthetic sample series, not observed market history."
             provenance_note(f"{source_note} Borrowing base, margin and buffer are modelled from those prices with "
                             "today's quantities, receivables and drawn balance held fixed.")
             if replay is None:
@@ -1386,7 +1384,8 @@ def main() -> None:
                 render_kpi_row(
                     [
                         {"label": "BB deficiency days", "value": f"{replay.deficiency_days} / {replay.n_days}",
-                         "context": f"Base below drawn balance, {replay.start_date} to {replay.end_date}"},
+                         "context": "Base below drawn balance, over the synthetic series" if is_synthetic(market) else
+                                f"Base below drawn balance, {replay.start_date} to {replay.end_date}"},
                         {"label": "Minimum headroom", "value": fmt_millions(replay.min_headroom),
                          "context": f"on {replay.min_headroom_date}"},
                         {"label": "Worst 5-day margin call", "value": fmt_millions(replay.max_5d_vm_outflow),
@@ -1413,7 +1412,7 @@ def main() -> None:
                                  column_config={c: _money_column(c) for c in view.columns if c != "Date"})
                     st.download_button(
                         "Download replay (CSV, full precision)", data=rf.to_csv(index=False),
-                        file_name=f"historical_replay_{market.as_of_date.replace('-', '')}.csv",
+                        file_name=f"historical_replay_{file_stamp(market)}.csv",
                         mime="text/csv", key="dl_replay",
                     )
 

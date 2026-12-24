@@ -46,7 +46,7 @@ from core.schemas import (
     InventoryPosition,
     ReceivableItem,
 )
-from ui.components import render_audit_rows
+from ui.components import AR_COLUMNS, render_audit_rows
 from ui.theme import fmt_millions, fmt_pct, fmt_signed_millions, money_divisor, money_unit, regime_label
 
 MODEL_LEGACY = "legacy"
@@ -336,8 +336,8 @@ def render_margin_settings(nonce: int) -> tuple[MarginSettings, dict[str, float]
         st.button("Apply margin preset", on_click=apply_margin_preset, width="stretch", key="apply_margin_preset_btn")
     profiles, multipliers, errors, edited = margin_editor(ss["margin_df"], nonce)
     ss["margin_edited_df"] = edited
-    st.caption("Default IM figures are illustrative (a fixed share of contract notional at the bundled sample "
-               "price, 2026-11-20). They are not current exchange requirements. Edited rows become user inputs.")
+    st.caption("Default IM figures are illustrative (a fixed share of contract notional at the synthetic sample "
+               "price). They are not current exchange requirements. Edited rows become user inputs.")
     settings = MarginSettings(profiles=profiles, contract_policy=ss["contract_policy"], im_mode=ss["im_mode"],
                               release_excess_im=bool(ss["release_excess_im"]))
     return settings, multipliers, errors
@@ -377,7 +377,8 @@ def render_cashflow_settings(receivables: Sequence[ReceivableItem]) -> tuple[Cas
         st.number_input("Margin line funding delay (days)", 0, 5, step=1, key="cf_ml_delay")
         st.number_input("Deficiency cure grace (days)", 0, 10, step=1, key="cf_cure_grace")
     with c4:
-        st.number_input("Invoice terms (days)", 1, 180, step=1, key="cf_invoice_terms")
+        st.number_input("Invoice terms (days)", 1, 180, step=1, key="cf_invoice_terms",
+                        help="Used for current invoices without their own due date.")
         st.number_input("Overdue collection delay (days)", 0, 180, step=1, key="cf_overdue_delay")
         st.number_input("Minimum cash (USD M)", 0.0, 1000.0, step=0.5, format="%.1f", key="cf_min_cash_m")
     c5, c6, c7 = st.columns([2, 1, 1], gap="medium")
@@ -582,9 +583,10 @@ def render_provenance(market: Any, calibration: Any, synthetic: bool) -> None:
     rows = [
         ("Price source", market.source_label),
         ("Data type", "Synthetic (illustrative)" if synthetic else "Observed or uploaded prices"),
-        ("Prices as of", market.as_of_date),
+        *([] if synthetic else [("Prices as of", market.as_of_date)]),
         ("Calibration window", f"{calibration.window_label}: {calibration.n_obs} joint daily returns, "
-                               f"{calibration.start_date} to {calibration.end_date}"),
+                               + ("synthetic series" if synthetic else
+                                  f"{calibration.start_date} to {calibration.end_date}")),
         ("Coverage", ", ".join(f"{COMMODITY_SPECS[t].name} {v:.0%}" for t, v in calibration.coverage.items())),
         ("Covariance repair", "Repaired to nearest positive semidefinite matrix" if calibration.psd_repaired
          else f"Not needed (smallest eigenvalue {calibration.min_eigenvalue:.2e})"),
@@ -709,9 +711,8 @@ def _apply_config(ss: Any, cfg: WorkbenchConfig) -> None:
     } for tk in REQUIRED_TICKERS])
     ss["receivables_df"] = pd.DataFrame([{
         "Buyer Name": r.buyer_name, "Commodity": r.commodity, "Gross Amount ($)": r.gross_amount,
-        "Days Past Due": r.days_past_due, "Investment Grade": r.is_investment_grade,
-    } for r in cfg.receivables], columns=["Buyer Name", "Commodity", "Gross Amount ($)", "Days Past Due",
-                                          "Investment Grade"])
+        "Due In Days": r.due_in_days, "Days Past Due": r.days_past_due, "Investment Grade": r.is_investment_grade,
+    } for r in cfg.receivables], columns=AR_COLUMNS).astype({"Due In Days": "Float64"})
     ss["margin_df"] = margin_df_from_settings(cfg.margin, cfg.scenario_extras.im_multipliers)
     ss["basis_df"] = basis_df_from_values(cfg.basis, cfg.scenario_extras.basis_shocks,
                                           cfg.scenario_extras.liquidation_discounts)

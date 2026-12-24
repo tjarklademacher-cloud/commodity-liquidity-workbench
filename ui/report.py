@@ -10,6 +10,7 @@ from typing import Any
 import plotly.graph_objects as go
 from plotly.offline import get_plotlyjs
 
+from core.data_feed import SYNTHETIC_PRICES, is_synthetic
 from core.schemas import (
     BorrowingBaseResult,
     ContingencyPlan,
@@ -226,7 +227,9 @@ def build_report_html(
             "Bundled price data is synthetic; backtests on it check internal consistency only.",
         ]) + "</p>"))
         body = "".join(f"<section><h2>{t}</h2>{c}</section>" for t, c in sections)
-        return f"""<!DOCTYPE html>
+    prices = (f"{SYNTHETIC_PRICES}, not market prices." if is_synthetic(market)
+              else f"Prices as of {market.as_of_date} ({html.escape(market.source_label)}).")
+    return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>{html.escape(HOUSE_NAME)}: credit committee liquidity report</title>
 <script type="text/javascript">{get_plotlyjs()}</script>
@@ -250,8 +253,8 @@ p {{ font-size: 13px; line-height: 1.55; }}
 footer {{ color: {COLORS['muted']}; font-size: 12px; line-height: 1.5; }}
 </style></head><body><main>
 <h1>{html.escape(HOUSE_NAME)}: liquidity and borrowing base report</h1>
-<div class="meta">Prepared {generated} with the Commodity Liquidity Workbench. Prices as of {market.as_of_date}
-({html.escape(market.source_label)}). Scenario: {html.escape(scenario)}.{html.escape(fx_note)}</div>
+<div class="meta">Prepared {generated} with the Commodity Liquidity Workbench. {prices}
+Scenario: {html.escape(scenario)}.{html.escape(fx_note)}</div>
 <section class="verdict"><h2>{verdict_title}<span class="badge">{regime_label(regime_shown)}</span></h2>
 <div class="big">{fmt_signed_millions(nlb_shown)}</div>
 <p>{html.escape(explanation)}</p>{_table(["Measure", "Value"], verdict_rows)}</section>

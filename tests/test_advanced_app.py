@@ -101,7 +101,7 @@ def test_basis_preset_and_factor_feed(app):
     assert not app.exception
     df = app.session_state["basis_df"]
     assert df["Liquidation discount (%)"].tolist() == [8.0] * 6
-    assert "Synthetic factor sample" in _text(app)
+    assert "Synthetic sample prices (correlated)" in _text(app)
 
 
 def test_save_active_as_alternative(app):

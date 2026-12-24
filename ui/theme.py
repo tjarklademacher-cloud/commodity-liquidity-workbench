@@ -615,6 +615,11 @@ def fmt_currency(val: float | None) -> str:
     return f"{sign}{cur.symbol}{abs(val) / cur.usd_per_unit:,.2f}"
 
 
+def plural(n: int, noun: str, many: str | None = None) -> str:
+    """`1 day`, `2 days`."""
+    return f"{n:,} {noun if n == 1 else many or noun + 's'}"
+
+
 def fmt_pct(val: float | None, decimals: int = 2) -> str:
     if _is_bad(val):
         return "n/a"

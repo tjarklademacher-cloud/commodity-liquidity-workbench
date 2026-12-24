@@ -37,6 +37,7 @@ from pydantic import BaseModel, ConfigDict
 
 from core.advanced_schemas import AdvancedSettings, CashflowSettings, ScenarioSpec, SimulationMethod
 from core.borrowing_base import _value_receivables
+from core.futures_curve import business_dates, calendar_to_business_index
 from core.haircuts import compute_inventory_valuation
 from core.margin_engine import signed_short_contracts
 from core.market_calibration import CalibrationResult, simulate_daily_log_returns
@@ -50,6 +51,8 @@ from core.schemas import (
     MarketQuote,
     ReceivableItem,
 )
+
+REFERENCE_START = "2026-11-20"     # day 0 of the business-day calendar, shared with core.treasury_analytics
 
 LEDGER_FIELDS = (
     "futures_value_change", "vm_paid", "vm_received", "im_required", "im_posted", "im_released", "collections",
@@ -82,14 +85,22 @@ def collection_schedule(receivables: Sequence[ReceivableItem], terms: FacilityTe
 
     Rule: buyers listed as non-collecting and receivables past the aging limit are not collected; other
     overdue invoices are collected `overdue_collection_delay_days` from today; current invoices (0 days past
-    due) at the end of `invoice_terms_days`. No company-specific dates are assumed.
+    due) on their own due date (`due_in_days`, calendar days mapped to the first business day on or
+    after it, as in the treasury engine), or at the end
+    of `invoice_terms_days` if they have none.
     """
+    dates = business_dates(REFERENCE_START, settings.horizon_days)
     days: list[int | None] = []
     for r in receivables:
         if r.buyer_name in settings.noncollected_buyers or r.days_past_due > terms.ar_aging_limit_days:
             days.append(None)
             continue
-        day = settings.overdue_collection_delay_days if r.days_past_due > 0 else settings.invoice_terms_days
+        if r.days_past_due > 0:
+            day = settings.overdue_collection_delay_days
+        elif r.due_in_days is not None:
+            day = calendar_to_business_index(dates, 0, r.due_in_days)
+        else:
+            day = settings.invoice_terms_days
         day = max(1, day)
         days.append(day if day <= settings.horizon_days else None)
     return days

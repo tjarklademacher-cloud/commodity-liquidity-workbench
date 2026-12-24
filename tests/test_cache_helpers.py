@@ -60,13 +60,13 @@ def test_cached_monte_carlo_matches_direct(market, positions, receivables, terms
 
 
 def test_market_data_status_labels(market):
-    assert market_data_status(market) == ("Bundled sample data", "neutral")
+    assert market_data_status(market) == ("Synthetic sample prices", "neutral")
     live = market.model_copy(update={"source_label": "Live Yahoo Finance (yfinance)"})
     assert market_data_status(live) == ("Live market data", "neutral")
     custom = market.model_copy(update={"source_label": "Custom CSV Upload"})
     assert market_data_status(custom)[0] == "Uploaded CSV data"
     fallback = market.model_copy(update={"used_fallback": True, "source_label": "Calibrated Sample (Live Fallback)"})
-    assert market_data_status(fallback) == ("Bundled data (live feed unavailable)", "caution")
+    assert market_data_status(fallback) == ("Synthetic sample prices (live prices unavailable)", "caution")
 
 
 def test_cached_live_market_falls_back_offline(monkeypatch):

@@ -177,7 +177,8 @@ def test_app_initial_load_clean(app):
     assert len(app.warning) == 0
     assert any(e.label == "Methodology and use case" for e in app.expander)
     assert [t.label for t in app.tabs] == TAB_LABELS
-    assert "Bundled sample data" in " ".join(m.value for m in app.markdown)
+    text = " ".join(m.value for m in app.markdown)
+    assert "Synthetic sample prices" in text and "2026-11-20" not in text
     assert 'class="verdict"' in " ".join(m.value for m in app.markdown)
 
 

@@ -49,17 +49,17 @@ def snapshot(market: MarketLoadResult) -> dict[str, MarketQuote]:
 LEGACY_TICKERS = ("GC=F", "HG=F", "LBR=F", "CC=F")
 LEGACY_POSITIONS = [p for p in DEFAULT_INVENTORY_POSITIONS if p.ticker in LEGACY_TICKERS]
 LEGACY_RECEIVABLES = [
-    ReceivableItem(buyer_name="Barry Callebaut AG", commodity="Cocoa", gross_amount=25_000_000.0,
+    ReceivableItem(buyer_name="Example Chocolate AG", commodity="Cocoa", gross_amount=25_000_000.0,
                    days_past_due=18, is_investment_grade=True),
-    ReceivableItem(buyer_name="Cargill Cocoa & Chocolate", commodity="Cocoa", gross_amount=21_500_000.0,
+    ReceivableItem(buyer_name="Example Cocoa Traders", commodity="Cocoa", gross_amount=21_500_000.0,
                    days_past_due=24, is_investment_grade=True),
-    ReceivableItem(buyer_name="Olam Food Ingredients", commodity="Cocoa", gross_amount=8_500_000.0,
+    ReceivableItem(buyer_name="Example Food Ingredients", commodity="Cocoa", gross_amount=8_500_000.0,
                    days_past_due=32, is_investment_grade=True),
-    ReceivableItem(buyer_name="West Coast Lumber Supply", commodity="Lumber", gross_amount=5_200_000.0,
+    ReceivableItem(buyer_name="Example Lumber Supply", commodity="Lumber", gross_amount=5_200_000.0,
                    days_past_due=41, is_investment_grade=False),
-    ReceivableItem(buyer_name="Midwest Copper Fabricators", commodity="Copper", gross_amount=4_100_000.0,
+    ReceivableItem(buyer_name="Example Copper Works", commodity="Copper", gross_amount=4_100_000.0,
                    days_past_due=14, is_investment_grade=False),
-    ReceivableItem(buyer_name="Artisanal Roasters Co.", commodity="Cocoa", gross_amount=2_400_000.0,
+    ReceivableItem(buyer_name="Example Specialty Roasters", commodity="Cocoa", gross_amount=2_400_000.0,
                    days_past_due=104, is_investment_grade=False),
 ]
 LEGACY_TERMS = FacilityTerms(facility_limit=115_000_000.0, drawn_revolver=109_000_000.0,

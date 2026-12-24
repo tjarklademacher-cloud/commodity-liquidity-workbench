@@ -4,8 +4,9 @@ sensitivity, Monte Carlo through the daily engine.
 The adapter maps the existing inputs (InventoryPosition, ReceivableItem, FacilityTerms, MarginSettings) into
 the instrument-agnostic engine. Mapping choices (all disclosed in the UI):
 - One counterparty per receivable row. Rating bucket is illustrative: investment grade -> BBB, otherwise BB,
-  with the illustrative PD table in `treasury_schemas`. This is not an assessment of any named company.
-- Collections follow the existing ledger's rule: current invoices fall due after the invoice terms, overdue
+  with the illustrative PD table in `treasury_schemas`. The default buyers are fictional.
+- Collections follow the existing ledger's rule: current invoices are paid on their own due date, or after the
+  global invoice terms if none is given; overdue
   invoices are paid after the overdue delay, invoices past the aging limit are not collected in the horizon.
 - Haircut policy per commodity from `CommoditySpec` (base, volatility slope, reference vol, unhedged penalty,
   floor and cap) under the haircut-only convention, so day-0 eligible inventory equals the legacy figure.
@@ -116,7 +117,8 @@ def build_book(positions: Sequence[InventoryPosition], receivables: Sequence[Rec
             commodity_loading=0.0, industry=r.commodity, lgd=ts.lgd, insurance_coverage=ts.insurance_coverage,
             claim_delay_days=ts.insurance_claim_days))
         invs.append(Invoice(counterparty_id=f"cp{i}", amount=r.gross_amount, days_past_due=r.days_past_due,
-                            due_in_days=0 if overdue else ts.invoice_terms_days, commodity=r.commodity))
+                            due_in_days=0 if overdue else (
+                                ts.invoice_terms_days if r.due_in_days is None else r.due_in_days), commodity=r.commodity))
     trades: list[PhysicalTrade] = []
     if ts.turnover_pct > 0:
         cps.append(Counterparty(id="pool", name=POOL_BUYER, rating="BBB", industry="diversified", lgd=ts.lgd))

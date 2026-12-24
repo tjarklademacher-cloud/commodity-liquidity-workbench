@@ -302,14 +302,22 @@ def test_out_of_liquidity_and_timing_gap_by_hand():
 
 
 def test_default_book_breach_is_mostly_a_one_day_delay(prices, market):
-    """The reviewed case: 500 paths, seed 31, 30 days. The old measure is unchanged; the new ones explain it."""
+    """The reviewed case: 500 paths, seed 31, 30 days, every buyer 14 to 104 days late as in the book of that
+    review. The old measure is unchanged; the new ones explain it."""
+    from core.schemas import ReceivableItem
     from core.treasury_analytics import timing_gap_remedies
 
+    late = (18, 24, 32, 41, 14, 21, 37, 104)
+    book = [ReceivableItem.model_validate({**r.model_dump(), "days_past_due": d, "due_in_days": None})
+            for r, d in zip(DEFAULT_RECEIVABLES, late)]
+
     model = calibrate_return_model(prices, "gaussian")
-    args = (DEFAULT_INVENTORY_POSITIONS, DEFAULT_RECEIVABLES, market.snapshot, FacilityTerms(),
+    args = (DEFAULT_INVENTORY_POSITIONS, book, market.snapshot, FacilityTerms(),
             default_margin_settings(), TreasurySettings(horizon_days=30), model)
     m = run_book_monte_carlo(*args, n_paths=500, seed=31).metrics
-    assert m.prob_out_of_liquidity < 0.02 < 0.2 < m.prob_timing_gap <= m.prob_breach
+    assert m.prob_breach == pytest.approx(0.352)
+    assert m.prob_out_of_liquidity == pytest.approx(0.002)
+    assert 0.3 < m.prob_timing_gap <= m.prob_breach
     rem = timing_gap_remedies(*args, n_paths=500, seed=31)
     assert rem.base == m.prob_timing_gap
     assert rem.day_earlier < 0.02

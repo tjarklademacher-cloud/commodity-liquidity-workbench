@@ -15,6 +15,7 @@ import pandas as pd
 import streamlit as st
 
 from core.data_feed import (
+    SYNTHETIC_PRICES,
     load_custom_csv_market_data,
     load_fx_rate,
     load_live_market_data,
@@ -235,14 +236,14 @@ def market_data_status(market: MarketLoadResult) -> tuple[str, str]:
     Only the live-feed fallback is flagged as a caution; every other source is neutral.
     """
     if market.used_fallback:
-        return "Bundled data (live feed unavailable)", "caution"
+        return f"{SYNTHETIC_PRICES} (live prices unavailable)", "caution"
     if market.source_label.startswith("Live"):
         return "Live market data", "neutral"
     if market.source_label.startswith("Custom"):
         return "Uploaded CSV data", "neutral"
     if market.source_label.startswith("Factor"):
-        return "Synthetic factor sample", "neutral"
-    return "Bundled sample data", "neutral"
+        return f"{SYNTHETIC_PRICES} (correlated)", "neutral"
+    return SYNTHETIC_PRICES, "neutral"
 
 
 # ---- Advanced model -----------------------------------------------------------------------------------------

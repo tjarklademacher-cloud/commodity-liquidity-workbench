@@ -10,6 +10,7 @@ import pandas as pd
 import streamlit as st
 from pydantic import ValidationError
 
+from core.data_feed import file_stamp
 from core.haircuts import compute_inventory_valuation
 from core.schemas import (
     COMMODITY_SPECS,
@@ -28,7 +29,7 @@ from ui.theme import AUTHOR, COLORS, HOUSE_NAME, RUNWAY_SOURCES, RUNWAY_USES, ST
 
 INVENTORY_EDITABLE = ["Physical Qty", "Hedged Qty"]
 INVENTORY_CALC = ["Spot", "30d Vol", "Hedge %", "Adv Rate", "GMV", "Eligible", "Contracts"]
-AR_COLUMNS = ["Buyer Name", "Commodity", "Gross Amount ($)", "Days Past Due", "Investment Grade"]
+AR_COLUMNS = ["Buyer Name", "Commodity", "Gross Amount ($)", "Due In Days", "Days Past Due", "Investment Grade"]
 
 
 def default_inventory_df() -> pd.DataFrame:
@@ -53,12 +54,13 @@ def default_receivables_df() -> pd.DataFrame:
                 "Buyer Name": r.buyer_name,
                 "Commodity": r.commodity,
                 "Gross Amount ($)": r.gross_amount,
+                "Due In Days": r.due_in_days,
                 "Days Past Due": r.days_past_due,
                 "Investment Grade": r.is_investment_grade,
             }
             for r in DEFAULT_RECEIVABLES
         ]
-    )
+    ).astype({"Due In Days": "Float64"})
 
 
 def _py(value: Any) -> Any:
@@ -414,11 +416,27 @@ def _inventory_calc_columns(
                     "Adv Rate": v.advance_rate * 100,
                     "GMV": v.gross_market_value,
                     "Eligible": v.eligible_collateral,
-                    "Contracts": v.futures_contracts,
+                    "Contracts": float(round(v.futures_contracts)),
                 }
             )
         rows.append(calc)
     return pd.DataFrame(rows, index=qty_df.index)
+
+
+def contract_rounding_text(qty_df: pd.DataFrame, specs: Mapping[str, CommoditySpec] = COMMODITY_SPECS) -> str:
+    """Tooltip: whole contracts, and what rounding leaves out for each commodity."""
+    parts = []
+    for _, row in qty_df.iterrows():
+        spec, qty = specs[row["Ticker"]], _py(row["Hedged Qty"])
+        if not isinstance(qty, (int, float)) or qty <= 0:
+            continue
+        exact = qty / spec.contract_multiplier
+        diff = (round(exact) - exact) * spec.contract_multiplier
+        if abs(diff) >= 0.5:
+            parts.append(f"{spec.name}: {exact:,.1f} exact, whole contracts hedge {abs(diff):,.0f} {spec.unit} "
+                         f"{'more' if diff > 0 else 'less'}")
+    return ("Exchanges trade whole contracts, so the count is rounded to the nearest one. "
+            + ("; ".join(parts) + "." if parts else "No rounding difference with these quantities."))
 
 
 def inventory_editor(
@@ -447,7 +465,8 @@ def inventory_editor(
             "Adv Rate": st.column_config.NumberColumn("Advance rate", format="%.3f%%"),
             "GMV": st.column_config.NumberColumn("Market value (USD)", format="dollar"),
             "Eligible": st.column_config.NumberColumn("Eligible (USD)", format="dollar"),
-            "Contracts": st.column_config.NumberColumn("Contracts", format="%.1f"),
+            "Contracts": st.column_config.NumberColumn(
+                "Contracts", format="%d", help=contract_rounding_text(pending, specs)),
         },
     )
     positions: list[InventoryPosition] = []
@@ -488,6 +507,10 @@ def receivables_editor(baseline_df: pd.DataFrame, nonce: int) -> tuple[list[Rece
             "Buyer Name": st.column_config.TextColumn("Buyer", required=True),
             "Commodity": st.column_config.TextColumn("Commodity", required=True),
             "Gross Amount ($)": st.column_config.NumberColumn("Gross amount (USD)", min_value=0.0, format="dollar"),
+            "Due In Days": st.column_config.NumberColumn(
+                "Due in (days)", min_value=0, max_value=365, step=1, format="%d",
+                help="Calendar days until a current invoice is due. Leave empty for an overdue invoice; an empty "
+                     "cell on a current invoice uses the general invoice terms."),
             "Days Past Due": st.column_config.NumberColumn("Days past due", min_value=0, step=1, format="%d"),
             "Investment Grade": st.column_config.CheckboxColumn("Investment grade", default=False),
         },
@@ -506,6 +529,7 @@ def receivables_editor(baseline_df: pd.DataFrame, nonce: int) -> tuple[list[Rece
                         "commodity": values["Commodity"],
                         "gross_amount": values["Gross Amount ($)"],
                         "days_past_due": values["Days Past Due"],
+                        "due_in_days": values["Due In Days"],
                         "is_investment_grade": bool(values["Investment Grade"]),
                     }
                 )
@@ -521,7 +545,7 @@ def certificate_download_buttons(
     bb_result: BorrowingBaseResult, stress_result: StressScenarioResult, market: MarketLoadResult
 ) -> None:
     # Stacked, not side by side: in this narrow column two buttons would truncate their labels.
-    stamp = market.as_of_date.replace("-", "")
+    stamp = file_stamp(market)
     with st.container(gap="small"):
         st.download_button(
             "Certificate CSV",
