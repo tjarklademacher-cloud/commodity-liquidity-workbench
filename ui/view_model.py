@@ -41,7 +41,7 @@ from ui.cache import (
 )
 from ui.components import parse_inventory, parse_receivables, regime_explanation_text
 from ui.state import current_frame
-from ui.theme import DisplayCurrency, regime_status
+from ui.theme import DisplayCurrency, fmt_shock, regime_status
 from ui.treasury_views import treasury_settings
 
 
@@ -225,7 +225,7 @@ class View:
 
     @property
     def engine_note(self) -> str:
-        return " Advanced engine." if self.advanced else ""
+        return " Detailed model." if self.advanced else ""
 
     @cached_property
     def margin_parts(self) -> tuple[float, float]:
@@ -263,9 +263,9 @@ class View:
     @property
     def scenario(self) -> str:
         if self.is_custom:
-            return "Per commodity " + ", ".join(f"{COMMODITY_SPECS[t].name} {v:+.0%}"
+            return "Per commodity " + ", ".join(f"{COMMODITY_SPECS[t].name} {fmt_shock(v)}"
                                                 for t, v in self.per_commodity.items())
-        return f"Parallel {self.parallel_shock:+.0%}"
+        return f"Parallel {fmt_shock(self.parallel_shock)}"
 
     @property
     def active_point(self) -> tuple[float, float] | None:
@@ -293,7 +293,7 @@ class View:
     def plan_for(self, target: str):
         if target == "worst":
             worst = self.sweep.worst_net_buffer_point
-            shocks, label = worst.shocks_map, f"Worst parallel shock ({worst.shock_pct:+.0%})"
+            shocks, label = worst.shocks_map, f"Worst parallel shock ({fmt_shock(worst.shock_pct)})"
         else:
             shocks, label = self.stress.shocks_map, f"Active scenario ({self.scenario})"
         plan = build_contingency_plan(self.positions, self.receivables, self.market.snapshot, self.terms, self.sweep,
@@ -315,7 +315,7 @@ class View:
     def comparison(self):
         worst = self.view_sweep.worst_net_buffer_point
         alt = (ScenarioSpec.model_validate_json(self.compare_alt) if self.compare_alt else
-               ScenarioSpec(name=f"Worst parallel shock ({worst.shock_pct:+.0%})", futures_shocks=dict(worst.shocks_map)))
+               ScenarioSpec(name=f"Worst parallel shock ({fmt_shock(worst.shock_pct)})", futures_shocks=dict(worst.shocks_map)))
         return compare_scenarios(
             self.positions, self.receivables, self.market.snapshot, self.terms, self.settings, self.model_mode,
             [ScenarioSpec(name="Baseline (no shock)", futures_shocks={t: 0.0 for t in REQUIRED_TICKERS}),

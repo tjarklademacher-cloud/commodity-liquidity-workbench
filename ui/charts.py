@@ -30,17 +30,21 @@ from ui.theme import (
     COLORS,
     COMMODITY_COLORS,
     COMMODITY_DASH,
-    FONT_MONO,
     FAN_INNER,
     FAN_OUTER,
+    FONT_MONO,
     FONT_SANS,
     MARK,
+    MONEY_TICKS,
+    MINUS,
     PORTFOLIO_COLOR,
     SLATE,
     STATUS,
     apply_institutional_layout,
     bridge_label,
     fmt_millions,
+    fmt_number,
+    fmt_shock,
     money_divisor,
     regime_label,
     regime_status,
@@ -84,7 +88,7 @@ def horizontal_bridge(
     colors: tuple[str, str, str],
     hover_text: Sequence[str] | None = None,
     name: str = "Bridge",
-    axis_prefix: str = "$",
+    axis_format: str | None = MONEY_TICKS,
     xaxis_title: str = "",
 ) -> go.Figure:
     """Horizontal waterfall with the values printed in a fixed column at the right edge.
@@ -127,7 +131,7 @@ def horizontal_bridge(
     fig.update_yaxes(autorange="reversed", showgrid=False, ticks="", automargin=True,
                      tickfont=dict(size=12, color=COLORS["text_secondary"]))
     fig.update_xaxes(showgrid=True, gridcolor=COLORS["grid"], showline=False, zeroline=True,
-                     zerolinecolor=COLORS["border"], zerolinewidth=1, tickprefix=axis_prefix, nticks=5)
+                     zerolinecolor=COLORS["border"], zerolinewidth=1, tickformat=axis_format, nticks=5)
     return fig
 
 
@@ -243,7 +247,7 @@ def build_receivables_concentration_chart(bb_result: BorrowingBaseResult) -> go.
     fig.add_trace(
         go.Bar(
             y=buyers, x=[_m(r.pre_cap_eligible) for r in items], name="Before cap", orientation="h",
-            marker=dict(color=SLATE[1]), hovertemplate="%{y}<br>Before cap: $%{x:,.2f}M<extra></extra>",
+            marker=dict(color=SLATE[1]), hovertemplate="%{y}<br>Before cap: %{x:$,.2f}M<extra></extra>",
         )
     )
     fig.add_trace(
@@ -253,7 +257,7 @@ def build_receivables_concentration_chart(bb_result: BorrowingBaseResult) -> go.
             text=[_mtext(r.final_eligible) if r.final_eligible > 0 else "" for r in items],
             textposition="outside", textangle=0, cliponaxis=False,
             textfont=dict(color=COLORS["text"], size=11, family=FONT_MONO),
-            hovertemplate="%{y}<br>After cap: $%{x:,.2f}M<extra></extra>",
+            hovertemplate="%{y}<br>After cap: %{x:$,.2f}M<extra></extra>",
         )
     )
     for r in items:
@@ -271,7 +275,7 @@ def build_receivables_concentration_chart(bb_result: BorrowingBaseResult) -> go.
     fig.update_layout(barmode="group", hovermode="closest", bargap=0.3, bargroupgap=0.06,
                       margin=dict(l=8, t=36, b=28),
                       legend=dict(itemclick=False, itemdoubleclick=False))
-    fig.update_xaxes(range=[0.0, peak * 1.22], tickprefix="$", showgrid=True, gridcolor=COLORS["grid"],
+    fig.update_xaxes(range=[0.0, peak * 1.22], tickformat=MONEY_TICKS, showgrid=True, gridcolor=COLORS["grid"],
                      showline=False)
     fig.update_yaxes(autorange="reversed", showgrid=False, ticks="", automargin=True,
                      tickfont=dict(size=12, color=COLORS["text_secondary"]))
@@ -310,9 +314,9 @@ def _buffer_trace(df: pd.DataFrame) -> go.Scatter:
     return go.Scatter(
         x=df["shock_pct"] * 100, y=df["net_liquidity_buffer"] / u, mode="lines",
         name="Net liquidity buffer", line=dict(color=PORTFOLIO_COLOR, width=2.6), customdata=custom,
-        hovertemplate=("<b>Buffer $%{y:,.2f}M</b> at %{x:+.0f}%<br>%{customdata[0]}<br>"
-                       "Liquid resources $%{customdata[1]:,.2f}M<br>Cash outflows $%{customdata[2]:,.2f}M<br>"
-                       "Borrowing base $%{customdata[3]:,.2f}M<extra></extra>"),
+        hovertemplate=("<b>Buffer %{y:$,.2f}M</b> at %{x:+.0f}%<br>%{customdata[0]}<br>"
+                       "Liquid resources %{customdata[1]:$,.2f}M<br>Cash outflows %{customdata[2]:$,.2f}M<br>"
+                       "Borrowing base %{customdata[3]:$,.2f}M<extra></extra>"),
     )
 
 
@@ -330,7 +334,7 @@ def _add_active_point(fig: go.Figure, df: pd.DataFrame, shock_pct: float, row: i
     left = x > 0
     fig.add_annotation(x=x, y=y, xref="x", yref="y", showarrow=False, xanchor="right" if left else "left",
                        xshift=-12 if left else 12, yanchor="top", yshift=-2,
-                       text=f"<b>{_mtext(value)}</b> at {shock_pct:+.0%}", bgcolor=COLORS["surface"],
+                       text=f"<b>{_mtext(value)}</b> at {fmt_shock(shock_pct)}", bgcolor=COLORS["surface"],
                        font=dict(size=13, color=BREACH_TEXT if value < 0 else COLORS["text"], family=FONT_SANS))
 
 
@@ -345,16 +349,16 @@ def build_buffer_profile_chart(sweep_result: StressSweepResult, active_shock_pct
     if sweep_result.upside_squeeze_breakeven_pct is not None:
         be = sweep_result.upside_squeeze_breakeven_pct * 100
         fig.add_vline(x=be, line=dict(color=BREACH, dash="dot", width=1))
-        _note(fig, be, f"Squeeze {be:+.2f}%", BREACH_TEXT, top=False, align="right")
+        _note(fig, be, f"Squeeze {fmt_shock(be / 100, 2)}", BREACH_TEXT, top=False, align="right")
     if sweep_result.downside_deficiency_breakeven_pct is not None:
         be = sweep_result.downside_deficiency_breakeven_pct * 100
         fig.add_vline(x=be, line=dict(color=CAUTION, dash="dot", width=1))
-        _note(fig, be, f"Deficiency {be:+.2f}%", CAUTION_TEXT, top=False, lift=18)
+        _note(fig, be, f"Deficiency {fmt_shock(be / 100, 2)}", CAUTION_TEXT, top=False, lift=18)
     apply_institutional_layout(fig, height=400, yaxis_title="Net liquidity buffer (USD M)",
                                xaxis_title="Parallel price shock, all commodities (%)")
     fig.update_layout(showlegend=False, hovermode="closest", margin=dict(t=12))
     fig.update_xaxes(ticksuffix="%", range=[-20.5, 20.5])
-    fig.update_yaxes(tickprefix="$")
+    fig.update_yaxes(tickformat=MONEY_TICKS)
     return fig
 
 
@@ -378,21 +382,21 @@ def build_stress_sweep_chart(
     if sweep_result.upside_squeeze_breakeven_pct is not None:
         be = sweep_result.upside_squeeze_breakeven_pct * 100
         fig.add_vline(x=be, line=dict(color=BREACH, dash="dot", width=1), row=1, col=1)
-        _note(fig, be, f"Squeeze {be:+.2f}%", BREACH_TEXT, top=False, align="right", row=1)
+        _note(fig, be, f"Squeeze {fmt_shock(be / 100, 2)}", BREACH_TEXT, top=False, align="right", row=1)
     if sweep_result.downside_deficiency_breakeven_pct is not None:
         be = sweep_result.downside_deficiency_breakeven_pct * 100
         fig.add_vline(x=be, line=dict(color=CAUTION, dash="dot", width=1), row=1, col=1)
-        _note(fig, be, f"Deficiency {be:+.2f}%", CAUTION_TEXT, top=False, lift=18, row=1)
+        _note(fig, be, f"Deficiency {fmt_shock(be / 100, 2)}", CAUTION_TEXT, top=False, lift=18, row=1)
     fig.add_trace(
         go.Scatter(x=x, y=df["total_liquid_resources"] / money_divisor(), mode="lines", name="Liquid resources",
                    line=dict(color=HEALTHY, width=1.8),
-                   hovertemplate="Resources $%{y:,.2f}M<extra></extra>"),
+                   hovertemplate="Resources %{y:$,.2f}M<extra></extra>"),
         row=2, col=1,
     )
     fig.add_trace(
         go.Scatter(x=x, y=df["total_cash_outflows"] / money_divisor(), mode="lines", name="Cash outflows",
                    line=dict(color=BREACH, width=1.8), fill="tonexty", fillcolor="rgba(210, 86, 78, 0.08)",
-                   hovertemplate="Outflows $%{y:,.2f}M<extra></extra>"),
+                   hovertemplate="Outflows %{y:$,.2f}M<extra></extra>"),
         row=2, col=1,
     )
     apply_institutional_layout(fig, height=560)
@@ -404,7 +408,7 @@ def build_stress_sweep_chart(
     fig.update_xaxes(ticksuffix="%", range=[-20.5, 20.5])
     fig.update_xaxes(title=dict(text="Parallel price shock, all commodities (%)",
                                 font=dict(size=11, color=COLORS["muted"])), row=2, col=1)
-    fig.update_yaxes(tickprefix="$")
+    fig.update_yaxes(tickformat=MONEY_TICKS)
     fig.data[0].showlegend = False
     return fig
 
@@ -503,13 +507,13 @@ def build_shock_heatmap(grid: ShockGridResult, active_point: tuple[float, float]
         go.Heatmap(
             x=x, y=y, z=z, zmin=zmin, zmax=zmax, customdata=custom, xgap=1, ygap=1,
             colorscale=_adverse_scale(zmin, zmax),
-            text=[[f"{v:+.1f}" for v in row] for row in z], texttemplate="%{text}",
+            text=[[fmt_number(v, 1, signed=True) for v in row] for row in z], texttemplate="%{text}",
             textfont=dict(size=10, family=FONT_SANS),
             colorbar=dict(title=dict(text="Net buffer<br>(USD M)", font=dict(size=11, color=COLORS["muted"])),
-                          tickfont=dict(size=11, color=COLORS["muted"]), tickprefix="$", outlinewidth=0,
+                          tickfont=dict(size=11, color=COLORS["muted"]), tickformat=MONEY_TICKS, outlinewidth=0,
                           thickness=10, len=0.9),
-            hovertemplate=(f"{metals} %{{y:+.1f}}%<br>{softs} %{{x:+.1f}}%<br>Net buffer $%{{z:,.2f}}M"
-                           "<br>Shocked BB $%{customdata[1]:,.2f}M<br>%{customdata[0]}<extra></extra>"),
+            hovertemplate=(f"{metals} %{{y:+.1f}}%<br>{softs} %{{x:+.1f}}%<br>Net buffer %{{z:$,.2f}}M"
+                           "<br>Shocked BB %{customdata[1]:$,.2f}M<br>%{customdata[0]}<extra></extra>"),
         )
     )
     bx, by = _sign_boundary(x, y, z)
@@ -544,9 +548,9 @@ def build_mc_distribution_chart(mc: MonteCarloResult) -> go.Figure:
     tail = [v for v in vals if v <= p05]
     fig = go.Figure()
     fig.add_trace(go.Histogram(x=body, xbins=bins, name="Simulated paths", marker=dict(color=COLORS["accent"]),
-                               opacity=0.85, hovertemplate="$%{x:.2f}M: %{y} paths<extra></extra>"))
+                               opacity=0.85, hovertemplate="%{x:$.2f}M: %{y} paths<extra></extra>"))
     fig.add_trace(go.Histogram(x=tail, xbins=bins, name="Worst 5% of paths", marker=dict(color=BREACH),
-                               opacity=0.75, hovertemplate="$%{x:.2f}M: %{y} paths<extra></extra>"))
+                               opacity=0.75, hovertemplate="%{x:$.2f}M: %{y} paths<extra></extra>"))
     markers = [
         # Each label gets its own row, so labels of lines that sit close together never overlap.
         (mc.p01_net_buffer / money_divisor(), f"1st percentile: {_mtext(mc.p01_net_buffer)}", BREACH, "dash", 1.0, "right"),
@@ -563,7 +567,7 @@ def build_mc_distribution_chart(mc: MonteCarloResult) -> go.Figure:
     apply_institutional_layout(fig, height=400, yaxis_title="Number of paths",
                                xaxis_title=f"Net liquidity buffer after {mc.horizon_days} trading days (USD M)")
     fig.update_layout(barmode="overlay", hovermode="closest", margin=dict(t=36))
-    fig.update_xaxes(tickprefix="$", ticksuffix="M", range=[lo - size * 2, hi + size * 2])
+    fig.update_xaxes(tickformat=MONEY_TICKS, ticksuffix="M", range=[lo - size * 2, hi + size * 2])
     return fig
 
 
@@ -574,7 +578,7 @@ def build_correlation_heatmap(mc: MonteCarloResult, specs: Mapping[str, Commodit
         go.Heatmap(
             x=names, y=names, z=z, zmin=-1, zmax=1, xgap=2, ygap=2,
             colorscale=[[0.0, "#9A3412"], [0.5, "#FFFFFF"], [1.0, COLORS["accent"]]],
-            text=[[f"{v:+.2f}" for v in row] for row in z], texttemplate="%{text}",
+            text=[[fmt_number(v) for v in row] for row in z], texttemplate="%{text}",
             textfont=dict(size=11, family=FONT_SANS), showscale=False,
             hovertemplate="%{y} / %{x}: %{z:+.3f}<extra></extra>",
         )
@@ -602,7 +606,7 @@ def build_replay_chart(replay: HistoricalReplayResult, terms: FacilityTerms) -> 
     y_hi = max(float(bb_m.max()), terms.facility_limit / money_divisor()) * 1.02
     fig.add_trace(
         go.Scatter(x=df.index, y=bb_m, name="Borrowing base", mode="lines",
-                   line=dict(color=PORTFOLIO_COLOR, width=1.8), hovertemplate="BB $%{y:,.2f}M<extra></extra>"),
+                   line=dict(color=PORTFOLIO_COLOR, width=1.8), hovertemplate="BB %{y:$,.2f}M<extra></extra>"),
         row=1, col=1,
     )
     fig.add_hrect(y0=y_lo, y1=terms.drawn_revolver / money_divisor(), fillcolor=STATUS["breach"][1], line_width=0,
@@ -620,12 +624,12 @@ def build_replay_chart(replay: HistoricalReplayResult, terms: FacilityTerms) -> 
     fig.add_trace(
         go.Bar(x=df.index, y=vm, name="Daily VM",
                marker=dict(color=[HEALTHY if v >= 0 else BREACH for v in vm]),
-               hovertemplate="VM $%{y:+,.2f}M<extra></extra>"),
+               hovertemplate="VM %{y:$,.2f}M<extra></extra>"),
         row=2, col=1,
     )
     fig.add_trace(
         go.Scatter(x=df.index, y=df["rolling_vm"] / money_divisor(), name="5-day net VM", mode="lines",
-                   line=dict(color=COLORS["muted"], width=1.2), hovertemplate="5-day VM $%{y:+,.2f}M<extra></extra>"),
+                   line=dict(color=COLORS["muted"], width=1.2), hovertemplate="5-day VM %{y:$,.2f}M<extra></extra>"),
         row=2, col=1,
     )
     buf = df["stressed_buffer"] / money_divisor()
@@ -641,7 +645,7 @@ def build_replay_chart(replay: HistoricalReplayResult, terms: FacilityTerms) -> 
     )
     fig.add_trace(
         go.Scatter(x=df.index, y=buf, name="Stressed buffer", mode="lines", line=dict(color=PORTFOLIO_COLOR, width=1.4),
-                   hovertemplate="Buffer $%{y:+,.2f}M<extra></extra>"),
+                   hovertemplate="Buffer %{y:$,.2f}M<extra></extra>"),
         row=3, col=1,
     )
     fig.add_hline(y=0.0, line=dict(color=BREACH, width=1, dash="dash"), row=3, col=1)
@@ -652,7 +656,7 @@ def build_replay_chart(replay: HistoricalReplayResult, terms: FacilityTerms) -> 
         subplot_title.xanchor = "left"
     fig.update_layout(hovermode="x unified", showlegend=False, margin=dict(t=28, b=32))
     fig.update_yaxes(range=[y_lo, y_hi], row=1, col=1)
-    fig.update_yaxes(tickprefix="$")
+    fig.update_yaxes(tickformat=MONEY_TICKS)
     return fig
 
 
@@ -665,19 +669,19 @@ def build_hedge_frontier_chart(res: HedgeFrontierResult) -> go.Figure:
     )
     series = [
         ("Buffer in a +20% rally", res.buffer_up_20, BREACH, "solid"),
-        ("Buffer in a -20% crash", res.buffer_down_20, CAUTION, "dash"),
-        ("Worst case across -20% to +20%", res.min_buffer, PORTFOLIO_COLOR, "solid"),
+        (f"Buffer in a {MINUS}20% crash", res.buffer_down_20, CAUTION, "dash"),
+        (f"Worst case across {MINUS}20% to +20%", res.min_buffer, PORTFOLIO_COLOR, "solid"),
     ]
     for name, ys, color, dash in series:
         fig.add_trace(go.Scatter(x=x, y=[v / money_divisor() for v in ys], mode="lines+markers", name=name,
                                  line=dict(color=color, width=2 if color == PORTFOLIO_COLOR else 1.6, dash=dash),
                                  marker=dict(size=4),
-                                 hovertemplate=f"Hedge %{{x:.0f}}%<br>{name}: $%{{y:,.2f}}M<extra></extra>"),
+                                 hovertemplate=f"Hedge %{{x:.0f}}%<br>{name}: %{{y:$,.2f}}M<extra></extra>"),
                       row=1, col=1)
     fig.add_hline(y=0.0, line=dict(color=BREACH, dash="dot", width=1), row=1, col=1)
     fig.add_trace(go.Bar(x=x, y=[v / money_divisor() for v in res.crash_value_loss], name="Unhedged loss",
                          marker=dict(color=SLATE[1]), showlegend=False,
-                         hovertemplate="Hedge %{x:.0f}%<br>Loss $%{y:,.2f}M<extra></extra>"),
+                         hovertemplate="Hedge %{x:.0f}%<br>Loss %{y:$,.2f}M<extra></extra>"),
                   row=2, col=1)
     for xv, label, color, top in [(res.current_ratio * 100, f"Current {res.current_ratio:.0%}", COLORS["muted"], True),
                                   (res.recommended_ratio * 100, f"Liquidity-optimal {res.recommended_ratio:.0%}",
@@ -694,7 +698,7 @@ def build_hedge_frontier_chart(res: HedgeFrontierResult) -> go.Figure:
     fig.update_xaxes(ticksuffix="%", range=[-2.5, 102.5], nticks=11)
     fig.update_xaxes(title=dict(text="Hedge ratio (futures as % of physical quantity)",
                                 font=dict(size=11, color=COLORS["muted"])), row=2, col=1)
-    fig.update_yaxes(tickprefix="$")
+    fig.update_yaxes(tickformat=MONEY_TICKS)
     return fig
 
 
@@ -707,21 +711,21 @@ def build_runway_fan_chart(rw: RunwayResult) -> go.Figure:
                              showlegend=False))
     fig.add_trace(go.Scatter(x=days, y=p["p5"], mode="lines", line=dict(width=0), fill="tonexty",
                              fillcolor=FAN_OUTER, name="5th to 95th percentile",
-                             hovertemplate="Day %{x}: 5th pct $%{y:,.2f}M<extra></extra>"))
+                             hovertemplate="Day %{x}: 5th pct %{y:$,.2f}M<extra></extra>"))
     fig.add_trace(go.Scatter(x=days, y=p["p75"], mode="lines", line=dict(width=0), hoverinfo="skip",
                              showlegend=False))
     fig.add_trace(go.Scatter(x=days, y=p["p25"], mode="lines", line=dict(width=0), fill="tonexty",
                              fillcolor=FAN_INNER, name="25th to 75th percentile",
-                             hovertemplate="Day %{x}: 25th pct $%{y:,.2f}M<extra></extra>"))
+                             hovertemplate="Day %{x}: 25th pct %{y:$,.2f}M<extra></extra>"))
     fig.add_trace(go.Scatter(x=days, y=p["p50"], mode="lines", line=dict(color=COLORS["accent"], width=2.4),
                              name="Median",
-                             hovertemplate="Day %{x}: median $%{y:,.2f}M<extra></extra>"))
+                             hovertemplate="Day %{x}: median %{y:$,.2f}M<extra></extra>"))
     fig.add_hline(y=0.0, line=dict(color=BREACH, dash="dash", width=1))
     apply_institutional_layout(fig, height=360, yaxis_title="Net liquidity buffer (USD M)",
                                xaxis_title="Trading days from today")
     fig.update_layout(hovermode="x unified", margin=dict(t=36))
     fig.update_xaxes(nticks=11)
-    fig.update_yaxes(tickprefix="$")
+    fig.update_yaxes(tickformat=MONEY_TICKS)
     return fig
 
 
@@ -761,7 +765,7 @@ def build_crisis_replay_chart(res: CrisisReplayResult, specs: Mapping[str, Commo
     fig.add_hline(y=0.0, line=dict(color=COLORS["border"], width=1), row=1, col=1)
     fig.add_trace(go.Scatter(x=df.index, y=df["shocked_bb"] / money_divisor(), mode="lines", name="Borrowing base",
                              line=dict(color=PORTFOLIO_COLOR, width=1.8), showlegend=False,
-                             hovertemplate="BB $%{y:,.2f}M<extra></extra>"), row=2, col=1)
+                             hovertemplate="BB %{y:$,.2f}M<extra></extra>"), row=2, col=1)
     fig.add_hline(y=terms.facility_limit / money_divisor(), line=dict(color=COLORS["reference"], dash="dash", width=1.2),
                   row=2, col=1)
     fig.add_hline(y=terms.drawn_revolver / money_divisor(), line=dict(color=BREACH, dash="dot", width=1.2), row=2, col=1)
@@ -773,7 +777,7 @@ def build_crisis_replay_chart(res: CrisisReplayResult, specs: Mapping[str, Commo
     fig.add_trace(go.Scatter(x=df.index, y=nlb, mode="lines", name="Net buffer", showlegend=False,
                              line=dict(color=PORTFOLIO_COLOR, width=1.6),
                              customdata=[regime_label(r) for r in df["regime"]],
-                             hovertemplate="Buffer $%{y:+,.2f}M (%{customdata})<extra></extra>"), row=3, col=1)
+                             hovertemplate="Buffer %{y:$,.2f}M (%{customdata})<extra></extra>"), row=3, col=1)
     fig.add_hline(y=0.0, line=dict(color=BREACH, width=1, dash="dash"), row=3, col=1)
     apply_institutional_layout(fig, height=760)
     for subplot_title in fig.layout.annotations[:3]:
@@ -783,8 +787,8 @@ def build_crisis_replay_chart(res: CrisisReplayResult, specs: Mapping[str, Commo
     fig.update_layout(hovermode="x unified", margin=dict(t=28, b=32),
                       legend=dict(y=1.04, yanchor="bottom", x=1.0, xanchor="right"))
     fig.update_yaxes(ticksuffix="%", row=1, col=1)
-    fig.update_yaxes(tickprefix="$", row=2, col=1)
-    fig.update_yaxes(tickprefix="$", row=3, col=1)
+    fig.update_yaxes(tickformat=MONEY_TICKS, row=2, col=1)
+    fig.update_yaxes(tickformat=MONEY_TICKS, row=3, col=1)
     return fig
 
 
@@ -801,11 +805,11 @@ def build_margin_contribution_chart(adv) -> go.Figure:
     for label, vals, color in [("Variation margin paid", vm_paid, BREACH), ("Additional initial margin", im_inc, CAUTION),
                                ("Variation margin received", vm_recv, HEALTHY)]:
         fig.add_trace(go.Bar(y=names, x=vals, name=label, orientation="h", marker=dict(color=color),
-                             hovertemplate=f"%{{y}}<br>{label}: $%{{x:,.2f}}M<extra></extra>"))
+                             hovertemplate=f"%{{y}}<br>{label}: %{{x:$,.2f}}M<extra></extra>"))
     fig.add_vline(x=0.0, line=dict(color=COLORS["border"], width=1))
     apply_institutional_layout(fig, height=320, xaxis_title="USD millions (outflows right, inflows left)")
     fig.update_layout(barmode="relative", hovermode="closest", margin=dict(l=72, t=36))
-    fig.update_xaxes(tickprefix="$", showgrid=True, gridcolor=COLORS["grid"])
+    fig.update_xaxes(tickformat=MONEY_TICKS, showgrid=True, gridcolor=COLORS["grid"])
     fig.update_yaxes(autorange="reversed", showgrid=False)
     return fig
 
@@ -821,11 +825,11 @@ def build_economic_pnl_chart(adv) -> go.Figure:
     fig = go.Figure()
     for label, vals, color in series:
         fig.add_trace(go.Bar(x=names, y=[v / money_divisor() for v in vals], name=label, marker=dict(color=color),
-                             hovertemplate=f"%{{x}}<br>{label}: $%{{y:+,.2f}}M<extra></extra>"))
+                             hovertemplate=f"%{{x}}<br>{label}: %{{y:$,.2f}}M<extra></extra>"))
     fig.add_hline(y=0.0, line=dict(color=COLORS["border"], width=1))
     apply_institutional_layout(fig, height=320, yaxis_title="USD millions")
     fig.update_layout(barmode="group", hovermode="closest", margin=dict(t=36))
-    fig.update_yaxes(tickprefix="$")
+    fig.update_yaxes(tickformat=MONEY_TICKS)
     return fig
 
 
@@ -851,7 +855,7 @@ def build_pareto_chart(res: HedgeFrontierResult) -> go.Figure:
             text=[labels[i] if shown[i] else "" for i in idx], customdata=[labels[i] for i in idx],
             textposition=pos, textfont=dict(size=10, color=color), marker=marker,
             line=dict(color=COLORS["accent"], width=1.5),
-            hovertemplate="Hedge %{customdata}<br>Crash loss $%{x:,.2f}M<br>Worst buffer $%{y:,.2f}M<extra></extra>"))
+            hovertemplate="Hedge %{customdata}<br>Crash loss %{x:$,.2f}M<br>Worst buffer %{y:$,.2f}M<extra></extra>"))
     fig.add_hline(y=0.0, line=dict(color=BREACH, dash="dash", width=1))
     apply_institutional_layout(fig, height=380, yaxis_title="Worst-case buffer (USD M)",
                                xaxis_title="Unhedged value lost in a 20% fall (USD M)")
@@ -859,9 +863,9 @@ def build_pareto_chart(res: HedgeFrontierResult) -> go.Figure:
     span_y = max(max(y) - min(y), 1e-6) if y else 1.0
     fig.update_layout(hovermode="closest", margin=dict(t=36))
     # Pad both axes so the percentage labels beside the outermost points stay inside the plot area.
-    fig.update_xaxes(tickprefix="$", showgrid=True, gridcolor=COLORS["grid"],
+    fig.update_xaxes(tickformat=MONEY_TICKS, showgrid=True, gridcolor=COLORS["grid"],
                      range=[min(x) - span_x * 0.12, max(x) + span_x * 0.1] if x else None)
-    fig.update_yaxes(tickprefix="$", range=[min(y) - span_y * 0.06, max(y + [0.0]) + span_y * 0.12] if y else None)
+    fig.update_yaxes(tickformat=MONEY_TICKS, range=[min(y) - span_y * 0.06, max(y + [0.0]) + span_y * 0.12] if y else None)
     return fig
 
 
@@ -875,11 +879,11 @@ def build_ledger_chart(df: pd.DataFrame, terms: FacilityTerms) -> go.Figure:
                                         "Revolver and margin line drawn (USD M)"))
     fig.add_trace(go.Scatter(x=d, y=df["available_liquidity"] / u, name="Available liquidity",
                              line=dict(color=COLORS["accent"], width=1.8), mode="lines+markers", marker=dict(size=4),
-                             hovertemplate="Day %{x}: liquidity $%{y:,.2f}M<extra></extra>"), row=1, col=1)
+                             hovertemplate="Day %{x}: liquidity %{y:$,.2f}M<extra></extra>"), row=1, col=1)
     fig.add_trace(go.Scatter(x=d, y=df["cash"] / u, name="Cash", line=dict(color=PORTFOLIO_COLOR, width=1.6),
-                             hovertemplate="Day %{x}: cash $%{y:,.2f}M<extra></extra>"), row=1, col=1)
+                             hovertemplate="Day %{x}: cash %{y:$,.2f}M<extra></extra>"), row=1, col=1)
     fig.add_trace(go.Bar(x=d, y=-df["shortfall"] / u, name="Unpaid obligation", marker=dict(color=BREACH),
-                         hovertemplate="Day %{x}: unpaid $%{y:,.2f}M<extra></extra>"), row=1, col=1)
+                         hovertemplate="Day %{x}: unpaid %{y:$,.2f}M<extra></extra>"), row=1, col=1)
     fig.add_hline(y=0.0, line=dict(color=COLORS["border"], width=1), row=1, col=1)
     flows = [
         ("VM paid", -df["vm_paid"], BREACH), ("Initial margin posted", -df["im_posted"], CAUTION),
@@ -889,16 +893,16 @@ def build_ledger_chart(df: pd.DataFrame, terms: FacilityTerms) -> go.Figure:
     ]
     for label, vals, color in flows:
         fig.add_trace(go.Bar(x=d, y=vals / u, name=label, marker=dict(color=color),
-                             hovertemplate=f"Day %{{x}}: {label} $%{{y:+,.2f}}M<extra></extra>"), row=2, col=1)
+                             hovertemplate=f"Day %{{x}}: {label} %{{y:$,.2f}}M<extra></extra>"), row=2, col=1)
     fig.add_trace(go.Scatter(x=d, y=df["revolver_drawn"] / u, name="Revolver drawn",
                              line=dict(color=PORTFOLIO_COLOR, width=1.6),
-                             hovertemplate="Day %{x}: revolver $%{y:,.2f}M<extra></extra>"), row=3, col=1)
+                             hovertemplate="Day %{x}: revolver %{y:$,.2f}M<extra></extra>"), row=3, col=1)
     fig.add_trace(go.Scatter(x=d, y=df["permitted_borrowing"] / u, name="Permitted borrowing",
                              line=dict(color=COLORS["reference"], width=1.2, dash="dash"),
-                             hovertemplate="Day %{x}: permitted $%{y:,.2f}M<extra></extra>"), row=3, col=1)
+                             hovertemplate="Day %{x}: permitted %{y:$,.2f}M<extra></extra>"), row=3, col=1)
     fig.add_trace(go.Scatter(x=d, y=df["margin_line_drawn"] / u, name="Margin line drawn",
                              line=dict(color=CAUTION, width=1.4),
-                             hovertemplate="Day %{x}: margin line $%{y:,.2f}M<extra></extra>"), row=3, col=1)
+                             hovertemplate="Day %{x}: margin line %{y:$,.2f}M<extra></extra>"), row=3, col=1)
     apply_institutional_layout(fig, height=720)
     for subplot_title in fig.layout.annotations[:3]:
         subplot_title.font = dict(color=COLORS["text_secondary"], size=12, family=FONT_SANS)
@@ -908,7 +912,7 @@ def build_ledger_chart(df: pd.DataFrame, terms: FacilityTerms) -> go.Figure:
                       legend=dict(orientation="h", y=-0.09, yanchor="top", x=0.0, xanchor="left"))
     fig.update_xaxes(nticks=22)
     fig.update_xaxes(title=dict(text="Business day", font=dict(size=11, color=COLORS["muted"])), row=3, col=1)
-    fig.update_yaxes(tickprefix="$")
+    fig.update_yaxes(tickformat=MONEY_TICKS)
     return fig
 
 
@@ -920,17 +924,17 @@ def build_liquidity_fan_chart(days: Sequence[int], pct: Mapping[str, Sequence[fl
     fig.add_trace(go.Scatter(x=days, y=p["p95"], mode="lines", line=dict(width=0), hoverinfo="skip", showlegend=False))
     fig.add_trace(go.Scatter(x=days, y=p["p5"], mode="lines", line=dict(width=0), fill="tonexty",
                              fillcolor=FAN_OUTER, name="5th to 95th percentile",
-                             hovertemplate="Day %{x}: 5th pct $%{y:,.2f}M<extra></extra>"))
+                             hovertemplate="Day %{x}: 5th pct %{y:$,.2f}M<extra></extra>"))
     fig.add_trace(go.Scatter(x=days, y=p["p75"], mode="lines", line=dict(width=0), hoverinfo="skip", showlegend=False))
     fig.add_trace(go.Scatter(x=days, y=p["p25"], mode="lines", line=dict(width=0), fill="tonexty",
                              fillcolor=FAN_INNER, name="25th to 75th percentile",
-                             hovertemplate="Day %{x}: 25th pct $%{y:,.2f}M<extra></extra>"))
+                             hovertemplate="Day %{x}: 25th pct %{y:$,.2f}M<extra></extra>"))
     fig.add_trace(go.Scatter(x=days, y=p["p50"], mode="lines", line=dict(color=COLORS["accent"], width=2.4),
-                             name="Median", hovertemplate="Day %{x}: median $%{y:,.2f}M<extra></extra>"))
+                             name="Median", hovertemplate="Day %{x}: median %{y:$,.2f}M<extra></extra>"))
     fig.add_hline(y=0.0, line=dict(color=BREACH, dash="dash", width=1))
     apply_institutional_layout(fig, height=340, yaxis_title=ylabel, xaxis_title="Business day")
     fig.update_layout(hovermode="x unified", margin=dict(t=36))
-    fig.update_yaxes(tickprefix="$")
+    fig.update_yaxes(tickformat=MONEY_TICKS)
     return fig
 
 
@@ -951,16 +955,16 @@ def build_backtest_chart(frame: pd.DataFrame) -> go.Figure:
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=frame["date"], y=frame["forecast_outflow"] / u, name="Forecast outflow (quantile)",
                              line=dict(color=COLORS["accent"], width=1.6),
-                             hovertemplate="%{x|%Y-%m-%d}: forecast $%{y:,.2f}M<extra></extra>"))
+                             hovertemplate="%{x|%Y-%m-%d}: forecast %{y:$,.2f}M<extra></extra>"))
     fig.add_trace(go.Scatter(x=frame["date"], y=frame["realized_outflow"] / u, name="Realized outflow",
                              line=dict(color=SLATE[0], width=1.1),
-                             hovertemplate="%{x|%Y-%m-%d}: realized $%{y:,.2f}M<extra></extra>"))
+                             hovertemplate="%{x|%Y-%m-%d}: realized %{y:$,.2f}M<extra></extra>"))
     br = frame[frame["breach"]]
     fig.add_trace(go.Scatter(x=br["date"], y=br["realized_outflow"] / u, mode="markers", name="Breach",
                              marker=dict(color=BREACH, size=6),
-                             hovertemplate="%{x|%Y-%m-%d}: breach $%{y:,.2f}M<extra></extra>"))
+                             hovertemplate="%{x|%Y-%m-%d}: breach %{y:$,.2f}M<extra></extra>"))
     fig.add_hline(y=0.0, line=dict(color=COLORS["border"], width=1))
     apply_institutional_layout(fig, height=300, yaxis_title="5-day hedge margin outflow (USD M)")
     fig.update_layout(hovermode="x unified", margin=dict(t=36))
-    fig.update_yaxes(tickprefix="$")
+    fig.update_yaxes(tickformat=MONEY_TICKS)
     return fig

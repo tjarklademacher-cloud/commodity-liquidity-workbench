@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
@@ -36,9 +37,12 @@ from ui.theme import (
     STATUS,
     display_currency,
     fmt_millions,
+    fmt_number,
     fmt_pct,
+    fmt_shock,
     fmt_signed_millions,
     money_divisor,
+    money_unit,
     regime_label,
     regime_status,
 )
@@ -222,6 +226,53 @@ def section_head(title: str, subtitle: str = "") -> None:
                 unsafe_allow_html=True)
 
 
+# How a table column prints its values. Money comes in as USD and is shown in reporting-currency millions.
+_CELL_FORMATS: dict[str, Callable[[Any], str]] = {
+    "money": lambda v: fmt_number(v / money_divisor()),
+    "signed": lambda v: fmt_number(v / money_divisor(), signed=True),
+    "eur": lambda v: fmt_number(v / 1e6),
+    "share": lambda v: fmt_pct(v, 1),
+    "ratio": lambda v: fmt_pct(v, 0),
+    "pct": fmt_pct,
+    "shock": fmt_shock,
+    "shock1": lambda v: fmt_shock(v, 1),
+    "shock2": lambda v: fmt_shock(v, 2),
+    "int": lambda v: fmt_number(v, 0),
+    "n2": fmt_number,
+    "n3": lambda v: fmt_number(v, 3),
+    "n4": lambda v: fmt_number(v, 4),
+}
+
+
+@dataclass(frozen=True)
+class Col:
+    """One table column: source field, header, and a `_CELL_FORMATS` kind (text when empty)."""
+
+    field: str
+    label: str
+    kind: str = ""
+
+    @property
+    def header(self) -> str:
+        unit = {"money": f" ({money_unit()})", "signed": f" ({money_unit()})", "eur": " (EUR M)"}.get(self.kind, "")
+        return self.label + unit
+
+
+def show_table(df: pd.DataFrame, cols: Sequence[Col], *, height: int | str = "auto", key: str | None = None,
+               strong_rows: Sequence[int] = ()) -> None:
+    """Read-only table in the app's number style. Cells without a value read "n/a"."""
+    view = pd.DataFrame({c.header: df[c.field].to_numpy() for c in cols})
+    for c in cols:
+        if c.kind:
+            view = view.assign(**{c.header: pd.to_numeric(view[c.header])})
+        else:
+            view = view.assign(**{c.header: view[c.header].astype("object").where(view[c.header].notna(), "n/a")})
+    styled = view.style.format({c.header: _CELL_FORMATS[c.kind] for c in cols if c.kind}, na_rep="n/a")
+    if strong_rows:
+        styled = styled.apply(lambda r: ["font-weight: 600" if r.name in strong_rows else ""] * len(r), axis=1)
+    st.dataframe(styled, width="stretch", height=height, hide_index=True, key=key, placeholder="n/a")
+
+
 def step_head(number: int, question: str, answer: str = "") -> None:
     """One step of the Overview story: a question and, if there is one, its answer in a sentence."""
     sub = f'<div class="answer">{html.escape(answer)}</div>' if answer else ""
@@ -393,7 +444,7 @@ def render_action_list(actions: Sequence[Any], draw_delay_days: int | None = Non
 def render_trigger_list(triggers: Sequence[Any], label_fn: Any, status_fn: Any) -> None:
     rows = "".join(
         f'<div class="briefing-item"><span class="marker" style="background:{STATUS[status_fn(t.regime)][0]};">'
-        f'</span><span><b class="num">{t.shock_pct:+.2%}</b> {html.escape(label_fn(t.regime))}: '
+        f'</span><span><b class="num">{fmt_shock(t.shock_pct, 2)}</b> {html.escape(label_fn(t.regime))}: '
         f"{html.escape(t.description)}</span></div>"
         for t in triggers
     )

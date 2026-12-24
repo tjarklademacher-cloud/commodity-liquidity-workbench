@@ -188,7 +188,7 @@ def test_app_initial_load_clean(app):
 def test_app_default_is_critical_squeeze(app):
     assert app.session_state["active_regime"] == LiquidityRegime.CRITICAL_SQUEEZE
     assert "Critical squeeze" in _banner_text(app)
-    assert "-$1.79M" in _banner_text(app)
+    assert "−$1.79M" in _banner_text(app)
 
 
 @pytest.mark.parametrize(("mode", "shock"), [("legacy", 14), ("legacy", -20), ("legacy", 0),
@@ -211,7 +211,7 @@ def test_runway_bars_reconcile_to_the_headline_buffer(app, monkeypatch, mode, sh
     app.session_state["revolver_rate_pct"] = 6.0
     app.run()
     assert len(app.exception) == 0
-    sign = "-" if seen["gap"] < 0 else "+"
+    sign = "\u2212" if seen["gap"] < 0 else "+"
     assert f'<div class="value">{sign}${abs(seen["gap"]) / 1e6:,.2f}M</div>' in _banner_text(app)
 
 

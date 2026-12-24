@@ -8,6 +8,7 @@ audit rows) and the keyed `panel_*` containers that hold charts.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -114,11 +115,22 @@ FONT_MONO = "SF Mono, SFMono-Regular, JetBrains Mono, Menlo, Consolas, monospace
 
 SPACE = {"xs": 4, "s": 8, "m": 12, "l": 16, "xl": 24, "xxl": 32}
 
-PLOTLY_CONFIG: dict = {
+_PLOTLY_CONFIG: dict = {
     "displaylogo": False,
     "responsive": True,
     "modeBarButtonsToRemove": ["lasso2d", "select2d", "autoScale2d", "zoomIn2d", "zoomOut2d"],
 }
+# Axis money format. The symbol comes from the Plotly locale, so the sign goes before the currency.
+MONEY_TICKS = "$,~f"
+
+
+def plotly_config() -> dict:
+    """Figure config with the reporting currency as Plotly's currency symbol."""
+    symbol = display_currency().symbol
+    if symbol == "$":
+        return dict(_PLOTLY_CONFIG)
+    return {**_PLOTLY_CONFIG, "locale": "reporting",
+            "locales": {"reporting": {"format": {"currency": [symbol, ""]}}}}
 
 
 # Display names for the core waterfall step labels (the model's own labels are left unchanged).
@@ -651,8 +663,10 @@ def localize_figure(fig: go.Figure) -> go.Figure:
 
     def swap(text):
         if isinstance(text, str):
-            return text.replace("USD millions", f"{cur.code} millions").replace("USD M", f"{cur.code} M").replace(
-                "$", cur.symbol)
+            text = text.replace("USD millions", f"{cur.code} millions").replace("USD M", f"{cur.code} M")
+            # A "$" inside %{...} is a number format; plotly_config() sets its symbol.
+            return "".join(p if p.startswith("%{") else p.replace("$", cur.symbol)
+                           for p in re.split(r"(%\{[^}]*\})", text))
         return text
 
     for trace in fig.data:
@@ -679,27 +693,37 @@ def _is_bad(val: float | None) -> bool:
     return val is None or (isinstance(val, float) and (math.isnan(val) or math.isinf(val)))
 
 
-def fmt_millions(val: float | None) -> str:
-    """USD amount shown in the reporting currency, in millions."""
+MINUS = "\u2212"
+
+
+def fmt_number(val: float | None, decimals: int = 2, signed: bool = False, prefix: str = "", suffix: str = "") -> str:
+    """The one number style of the app: true minus sign, sign before the currency, and no sign on a rounded zero."""
     if _is_bad(val):
         return "n/a"
-    sign = "-" if val < 0 else ""
-    return f"{sign}{display_currency().symbol}{abs(val) / money_divisor():,.2f}M"
+    digits = f"{abs(val):,.{decimals}f}"
+    zero = not digits.strip("0.,")
+    sign = "" if zero else MINUS if val < 0 else "+" if signed else ""
+    return f"{sign}{prefix}{digits}{suffix}"
+
+
+def fmt_millions(val: float | None) -> str:
+    """USD amount shown in the reporting currency, in millions."""
+    return "n/a" if _is_bad(val) else fmt_number(val / money_divisor(), prefix=display_currency().symbol, suffix="M")
 
 
 def fmt_signed_millions(val: float | None) -> str:
-    if _is_bad(val):
-        return "n/a"
-    sign = "-" if val < 0 else "+"
-    return f"{sign}{display_currency().symbol}{abs(val) / money_divisor():,.2f}M"
+    return "n/a" if _is_bad(val) else fmt_number(val / money_divisor(), signed=True, prefix=display_currency().symbol,
+                                                 suffix="M")
 
 
 def fmt_currency(val: float | None) -> str:
-    if _is_bad(val):
-        return "n/a"
-    sign = "-" if val < 0 else ""
     cur = display_currency()
-    return f"{sign}{cur.symbol}{abs(val) / cur.usd_per_unit:,.2f}"
+    return "n/a" if _is_bad(val) else fmt_number(val / cur.usd_per_unit, prefix=cur.symbol)
+
+
+def fmt_shock(val: float | None, decimals: int = 0) -> str:
+    """A price move, always signed: +14%."""
+    return "n/a" if _is_bad(val) else fmt_number(val * 100, decimals, signed=True, suffix="%")
 
 
 def plural(n: int, noun: str, many: str | None = None) -> str:
@@ -710,4 +734,4 @@ def plural(n: int, noun: str, many: str | None = None) -> str:
 def fmt_pct(val: float | None, decimals: int = 2) -> str:
     if _is_bad(val):
         return "n/a"
-    return f"{val * 100:.{decimals}f}%"
+    return fmt_number(val * 100, decimals, suffix="%")

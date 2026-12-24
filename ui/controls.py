@@ -78,7 +78,7 @@ WIDGET_DEFAULTS: dict[str, object] = {
 }
 MC_HORIZONS = [1, 5, 10, 20]
 MC_SIM_OPTIONS = [1000, 2500, 5000, 10000]
-FEED_LABELS = {FEED_SAMPLE: "Bundled sample", FEED_FACTOR: "Factor sample (synthetic, correlated)",
+FEED_LABELS = {FEED_SAMPLE: "Synthetic sample prices", FEED_FACTOR: "Factor sample (synthetic, correlated)",
                FEED_LIVE: "Live (Yahoo Finance)", FEED_UPLOAD: "Upload CSV"}
 # Every widget whose value must survive while it is not on screen.
 KEPT_DEFAULTS: dict[str, object] = {**WIDGET_DEFAULTS, **ADVANCED_WIDGET_DEFAULTS, **TREASURY_DEFAULTS}
@@ -160,7 +160,7 @@ def sidebar_facility_terms() -> FacilityTerms:
         st.number_input("Revolver interest rate (% a year)", min_value=0.0, max_value=50.0, step=0.25,
                         format="%.2f", key="revolver_rate_pct",
                         help="Interest on the drawn balance due within the horizon below. The daily ledger in "
-                             "Advanced mode has its own rate setting.")
+                             "The Detailed model has its own rate setting.")
         st.number_input("Inventory carry cost (% a year)", min_value=0.0, max_value=50.0, step=0.25,
                         format="%.2f", key="carry_rate_pct",
                         help="Storage, insurance and other carry on the physical inventory value.")
@@ -326,8 +326,8 @@ def settings_drawer(view, status_message: str) -> None:
     section_head("Model")
     st.radio("Model mode", list(MODEL_LABELS), key="model_mode", horizontal=True,
              format_func=lambda k: MODEL_LABELS[k],
-             help="Legacy: the audited instantaneous model. Advanced: whole contracts, per-contract initial margin, "
-                  "physical basis, a daily cash-flow ledger and calibrated simulation. With neutral advanced "
+             help="Standard: one instantaneous move. Detailed: whole contracts, per-contract initial margin, "
+                  "physical basis, a daily cash-flow ledger and calibrated simulation. With neutral detailed "
                   "settings both give the same buffer.")
 
     _drawer_section("Market data")

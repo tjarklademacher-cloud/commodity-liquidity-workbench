@@ -15,7 +15,17 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from ui.charts import VALUE_COLUMN_PX, _bridge_range, horizontal_bridge
-from ui.theme import COLORS, FONT_MONO, MARK, SLATE, STATUS, apply_institutional_layout, money_divisor, wrap_label
+from ui.theme import (
+    COLORS,
+    FONT_MONO,
+    MARK,
+    SLATE,
+    STATUS,
+    apply_institutional_layout,
+    fmt_number,
+    money_divisor,
+    wrap_label,
+)
 
 BREACH, CAUTION, HEALTHY = MARK["breach"], MARK["caution"], MARK["healthy"]
 BREACH_TEXT = STATUS["breach"][0]
@@ -81,10 +91,10 @@ def build_cash_flow_waterfall(ledger: pd.DataFrame, divisor: float | None = None
     vals = [float(_usd([ledger["cash"].iloc[0]], divisor)[0]), *[float(_usd([p[1]], divisor)[0]) for p in parts], None]
     measure = ["absolute", *["relative"] * len(parts), "total"]
     closing = float(_usd([ledger["cash"].iloc[-1]], divisor)[0])
-    text = [f"{v:+,.2f}" if m == "relative" else f"{(v if v is not None else closing):,.2f}"
+    text = [fmt_number(v if v is not None else closing, signed=m == "relative")
             for v, m in zip(vals, measure)]
     fig = horizontal_bridge(labels, measure, vals, text, colors=(HEALTHY, BREACH, COLORS["accent"]),
-                            hover_text=[f"{t} {unit}" for t in text], name="Cash flow", axis_prefix="",
+                            hover_text=[f"{t} {unit}" for t in text], name="Cash flow", axis_format=None,
                             xaxis_title=unit)
     running, points = 0.0, []
     for v, m in zip(vals, measure):

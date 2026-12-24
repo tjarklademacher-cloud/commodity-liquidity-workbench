@@ -51,7 +51,7 @@ def test_legacy_mode_is_default_and_unchanged(app):
     assert [t.label for t in app.tabs] == TABS
     text = text_of_all_tabs(app)
     assert not app.exception
-    assert "-$1.79M" in text and "5th percentile buffer · 5-day" in text
+    assert "−$1.79M" in text and "5th percentile buffer · 5-day" in text
     assert app.session_state["active_regime"] == LiquidityRegime.CRITICAL_SQUEEZE
 
 
@@ -63,9 +63,9 @@ def test_switch_to_advanced_mode(app):
     text = text_of_all_tabs(app)
     assert not app.exception
     # Default advanced settings at +14%: per-commodity IM with the trigger rule (see PROJECT_CONTEXT.md).
-    assert "-$2.61M" in text
+    assert "−$2.61M" in text
     assert "First unfunded day" in text and "Day 3" in text
-    assert "Margin dashboard, active scenario (advanced model)" in text
+    assert "Margin dashboard, active scenario (detailed model)" in text
     assert app.session_state["active_regime"] == LiquidityRegime.CRITICAL_SQUEEZE
 
 
@@ -75,7 +75,7 @@ def test_neutral_advanced_settings_reproduce_legacy(app):
     app.session_state["im_mode"] = "legacy_stepup"
     app.run()
     assert not app.exception
-    assert "-$1.79M" in _text(app)
+    assert "−$1.79M" in _text(app)
 
 
 def test_advanced_settings_change_the_result(app):
@@ -86,7 +86,7 @@ def test_advanced_settings_change_the_result(app):
     assert app.session_state["active_regime"] != LiquidityRegime.CRITICAL_SQUEEZE
     app.session_state["ml_cut_pct"] = 100
     app.run()
-    assert "-$2.61M" in _text(app)
+    assert "−$2.61M" in _text(app)
 
 
 def test_margin_preset_sets_shocks_and_multipliers(app):
@@ -202,7 +202,7 @@ def test_intro_card_shows_once_and_dismisses(app):
     assert not app.exception
     assert app.session_state["intro_dismissed"] is True
     assert "Start here" not in _text(app)
-    assert "-$1.79M" in _text(app)
+    assert "−$1.79M" in _text(app)
 
 
 def test_shared_link_round_trip_applies_scenario():
@@ -238,13 +238,13 @@ def test_damaged_shared_link_changes_nothing():
 def test_sweep_heatmap_and_briefing_follow_model_mode(app):
     legacy_text = text_of_all_tabs(app)
     assert "Squeeze breakeven 12.09%" in legacy_text and "Critical squeeze 8." in legacy_text
-    assert "Advanced engine." not in legacy_text
+    assert "Detailed model." not in legacy_text
     app.session_state["model_mode"] = "advanced"
     app.run()
     assert not app.exception
     text = text_of_all_tabs(app)
     assert "Squeeze breakeven 11.21%" in text and "Critical squeeze 9." in text
-    assert "Advanced engine." in text
+    assert "Detailed model." in text
     assert "as in the 41-point sweep above" in text
 
 
@@ -255,4 +255,4 @@ def test_funding_carry_inputs_move_the_verdict(app):
     app.run()
     assert not app.exception
     # 133M drawn at 8% for 30 days (actual/360) = 0.89M less buffer than the -1.79M baseline.
-    assert "-$2.68M" in _text(app)
+    assert "−$2.68M" in _text(app)

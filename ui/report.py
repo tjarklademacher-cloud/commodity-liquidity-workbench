@@ -41,8 +41,10 @@ from ui.theme import (
     bridge_label,
     fmt_millions,
     fmt_pct,
+    fmt_shock,
     fmt_signed_millions,
     localize_figure,
+    plotly_config,
     regime_label,
     regime_status,
     using_currency,
@@ -62,7 +64,7 @@ def _table(headers: list[str], rows: list[list[str]], numeric_from: int = 1) -> 
 def _fig(fig: go.Figure, first: bool = False) -> str:
     """Figure markup; plotly.js itself is inlined once in the document head."""
     return localize_figure(fig).to_html(full_html=False, include_plotlyjs=False,
-                                        config={"displaylogo": False, "responsive": True})
+                                        config=plotly_config())
 
 
 def build_report_html(
@@ -79,7 +81,7 @@ def build_report_html(
     explanation: str,
     advanced: dict[str, Any] | None = None,
     comparison: Sequence[Any] | None = None,
-    model_label: str = "Legacy",
+    model_label: str = "Standard",
 ) -> str:
     """Render the report in `currency`. Safe to call from a download-button thread (sets its own currency).
 
@@ -117,7 +119,7 @@ def build_report_html(
                                       if a.capacity_usd is not None and not a.feasible else "")]
             for i, a in enumerate(plan.actions)
         ]
-        trigger_rows = [[f"{t.shock_pct:+.2%}", regime_label(t.regime), html.escape(t.description)]
+        trigger_rows = [[f"{fmt_shock(t.shock_pct, 2)}", regime_label(t.regime), html.escape(t.description)]
                         for t in plan.triggers]
         sections = [
             ("Borrowing base bridge", _fig(build_borrowing_base_waterfall(bb), True)
@@ -155,7 +157,7 @@ def build_report_html(
         if advanced is not None:
             adv, cf, cfmc, cal, run = (advanced["adv"], advanced["cf"], advanced["cfmc"], advanced["calibration"],
                                        advanced["run"])
-            nlb_shown, regime_shown, verdict_title = adv.net_liquidity_buffer, adv.regime, "Verdict (advanced model)"
+            nlb_shown, regime_shown, verdict_title = adv.net_liquidity_buffer, adv.regime, "Verdict (detailed model)"
             explanation = adv.regime_explanation
             first = int(run.first_shortfall_day[0])
             margin_rows = [
@@ -202,12 +204,12 @@ def build_report_html(
             ]
             days = list(range(cfmc.horizon_days + 1))
             sections[0:0] = [
-                ("Exchange margin, active scenario (advanced model)",
+                ("Exchange margin, active scenario (detailed model)",
                  _fig(build_margin_contribution_chart(adv))
                  + _table(["Measure", "Value"], margin_rows)
                  + _table(["Commodity", "Contracts", "Residual qty", "VM", "IM mult.", "IM required", "Assumption"],
                           line_rows)
-                 + "<h3>Reconciliation from the legacy model</h3>"
+                 + "<h3>Reconciliation from the standard model</h3>"
                  + _table(["Step", "Buffer", "Change"], recon_steps)
                  + "<h3>Sensitivity of the buffer</h3>" + _table(["Change", "Buffer", "Effect"], sens_rows)),
                 ("Daily cash-flow ledger, active scenario", _fig(build_ledger_chart(advanced["ledger_df"], terms), False)
@@ -218,9 +220,9 @@ def build_report_html(
                 ("Data provenance", _table(["Item", "Value"], prov_rows)),
             ]
         sections.append(("Methodology and limitations", "<p>" + " ".join([
-            "Legacy model: instantaneous shock, fractional hedge contracts, baseline initial margin plus a step-up "
+            "Standard model: instantaneous shock, fractional hedge contracts, baseline initial margin plus a step-up "
             "when the largest move reaches the trigger, physical priced at futures.",
-            "Advanced model (when selected): whole contracts with the residual left unhedged, per-contract initial "
+            "Detailed model (when selected): whole contracts with the residual left unhedged, per-contract initial "
             "margin with illustrative default rates that are not current exchange requirements, physical basis and "
             "liquidation discounts as user assumptions, and a daily ledger with funding delays and interest.",
             "Neither model includes intraday calls, cross-margining, collateral substitution, taxes or fees. "

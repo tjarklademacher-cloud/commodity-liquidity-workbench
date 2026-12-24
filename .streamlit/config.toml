@@ -31,7 +31,7 @@ runOnSave = false
 
 [client]
 showErrorDetails = "type"
-toolbarMode = "auto"
+toolbarMode = "viewer"
 
 [browser]
 gatherUsageStats = false

@@ -46,18 +46,18 @@ from core.schemas import (
     InventoryPosition,
     ReceivableItem,
 )
-from ui.components import AR_COLUMNS, render_audit_rows
+from ui.components import AR_COLUMNS, Col, render_audit_rows, show_table
 from ui.state import commit_pending_edits, current_frame
-from ui.theme import fmt_millions, fmt_pct, fmt_signed_millions, money_divisor, money_unit, regime_label
+from ui.theme import fmt_millions, fmt_pct, fmt_signed_millions, money_divisor, regime_label
 
 MODEL_LEGACY = "legacy"
 MODEL_ADVANCED = "advanced"
-MODEL_LABELS = {MODEL_LEGACY: "Legacy", MODEL_ADVANCED: "Advanced"}
+MODEL_LABELS = {MODEL_LEGACY: "Standard", MODEL_ADVANCED: "Detailed"}
 CONTRACT_POLICY_LABELS = {
     "nearest": "Nearest whole contract", "floor": "Round down", "ceil": "Round up",
-    "continuous": "Fractional (legacy)",
+    "continuous": "Fractional (as in the standard model)",
 }
-IM_MODE_LABELS = {"per_contract": "Per contract (exchange style)", "legacy_stepup": "Baseline plus step-up (legacy)"}
+IM_MODE_LABELS = {"per_contract": "Per contract (exchange style)", "legacy_stepup": "Baseline plus step-up (as in the standard model)"}
 SIM_METHOD_LABELS = {"gaussian": "Gaussian (calibrated covariance)", "bootstrap": "Historical block bootstrap",
                      "stress": "Stressed covariance (vol x1.5, correlation 0.6)"}
 CALIB_WINDOWS = ["60 days", "125 days", "250 days", "Maximum"]
@@ -298,7 +298,7 @@ def parse_basis(edited: pd.DataFrame) -> tuple[dict[str, BasisAssumption], dict[
         shock = (_py(row["Basis shock (%)"]) or 0.0) / 100
         disc = (_py(row["Liquidation discount (%)"]) or 0.0) / 100
         if not -0.5 <= shock <= 0.5:
-            errors.append(f"{name} basis shock must be between -50% and +50%. Using 0%.")
+            errors.append(f"{name} basis shock must be between −50% and +50%. Using 0%.")
             shock = 0.0
         if not 0.0 <= disc <= 0.5:
             errors.append(f"{name} liquidation discount must be between 0% and 50%. Using 0%.")
@@ -455,63 +455,54 @@ def margin_kpis(adv: AdvancedScenarioResult) -> list[dict[str, Any]]:
 
 
 def margin_audit_frame(adv: AdvancedScenarioResult) -> pd.DataFrame:
-    u = money_divisor()
+    """Amounts in USD."""
     return pd.DataFrame([{
         "Commodity": ln.name, "Hedged qty": ln.hedged_qty, "Contracts (exact)": ln.contracts_exact,
         "Contracts (traded)": abs(ln.contracts), "Residual unhedged qty": ln.residual_hedge_qty,
         "Futures price 0": ln.futures_price_0, "Futures price 1": ln.futures_price_1,
         "Physical price 1": ln.physical_price_1, "Collateral price 1": ln.collateral_price_1,
-        "VM": ln.vm_cash / u, "IM per contract (USD)": ln.im_per_contract, "IM multiplier": ln.im_multiplier,
-        "IM before": ln.im_required_0 / u, "IM after": ln.im_required_1 / u,
-        "Line can fund": ln.financeable,
+        "VM": ln.vm_cash, "IM per contract (USD)": ln.im_per_contract, "IM multiplier": ln.im_multiplier,
+        "IM before": ln.im_required_0, "IM after": ln.im_required_1,
+        "Line can fund": "Yes" if ln.financeable else "No",
     } for ln in adv.lines])
 
 
 def render_margin_audit(adv: AdvancedScenarioResult, margin: MarginSettings) -> None:
-    df = margin_audit_frame(adv)
-    unit = money_unit()
-    st.dataframe(df, width="stretch", hide_index=True, column_config={
-        "Hedged qty": st.column_config.NumberColumn(format="localized"),
-        "Contracts (exact)": st.column_config.NumberColumn(format="%.2f"),
-        "Contracts (traded)": st.column_config.NumberColumn(format="%.0f"),
-        "Residual unhedged qty": st.column_config.NumberColumn(format="localized"),
-        "Futures price 0": st.column_config.NumberColumn(format="%.4f"),
-        "Futures price 1": st.column_config.NumberColumn(format="%.4f"),
-        "Physical price 1": st.column_config.NumberColumn(format="%.4f"),
-        "Collateral price 1": st.column_config.NumberColumn(format="%.4f"),
-        "VM": st.column_config.NumberColumn(f"VM, + = received ({unit})", format="%+.3f"),
-        "IM per contract (USD)": st.column_config.NumberColumn(format="localized"),
-        "IM multiplier": st.column_config.NumberColumn(format="%.3f"),
-        "IM before": st.column_config.NumberColumn(f"IM before ({unit})", format="%.3f"),
-        "IM after": st.column_config.NumberColumn(f"IM after ({unit})", format="%.3f"),
-    })
+    show_table(margin_audit_frame(adv), [
+        Col("Commodity", "Commodity"), Col("Contracts (traded)", "Contracts", "int"),
+        Col("VM", "VM, + is received", "signed"), Col("IM before", "IM before", "money"),
+        Col("IM after", "IM after", "money"), Col("IM per contract (USD)", "IM per contract (USD)", "int"),
+        Col("IM multiplier", "IM multiplier", "n2"), Col("Hedged qty", "Hedged quantity", "int"),
+        Col("Contracts (exact)", "Contracts before rounding", "n2"),
+        Col("Residual unhedged qty", "Residual unhedged quantity", "int"),
+        Col("Futures price 0", "Futures price before", "n4"), Col("Futures price 1", "Futures price after", "n4"),
+        Col("Physical price 1", "Physical price after", "n4"),
+        Col("Collateral price 1", "Collateral price after", "n4"), Col("Line can fund", "Line can fund")])
     src = pd.DataFrame([{"Commodity": COMMODITY_SPECS[t].name, "Source": p.source,
                          "Date": p.source_date or "n/a", "Type": p.assumption_type}
                         for t, p in margin.profiles.items()])
     st.caption("Margin assumption sources")
-    st.dataframe(src, width="stretch", hide_index=True)
+    show_table(src, [Col(c, c) for c in src.columns])
     st.caption("VM = signed contracts x contract multiplier x futures price change (shorts gain when prices fall). "
                "IM = contracts x IM per contract x multiplier + fixed add-on. Posted IM is held at the exchange and "
                "is not counted as liquidity; only the change in requirement moves cash.")
 
 
 def steps_frame(steps: Sequence[ReconciliationStep]) -> pd.DataFrame:
-    return pd.DataFrame([{"Step": s.label, "Net liquidity buffer": _m(s.net_liquidity_buffer),
-                          "Change": None if i == 0 else _m(s.change)} for i, s in enumerate(steps)])
+    """Amounts in USD. The first step is the starting point, so it has no change."""
+    return pd.DataFrame([{"Step": s.label.replace("Legacy model", "Standard model"),
+                          "Net liquidity buffer": s.net_liquidity_buffer,
+                          "Change": None if i == 0 else s.change} for i, s in enumerate(steps)])
 
 
 def render_steps_table(steps: Sequence[ReconciliationStep], total_label: str | None = None) -> None:
     df = steps_frame(steps)
     if total_label is not None and len(steps) > 1:
-        df = pd.concat([df, pd.DataFrame([{"Step": total_label, "Net liquidity buffer": _m(steps[-1].net_liquidity_buffer),
-                                           "Change": _m(steps[-1].net_liquidity_buffer - steps[0].net_liquidity_buffer)}])],
+        df = pd.concat([df, pd.DataFrame([{"Step": total_label, "Net liquidity buffer": steps[-1].net_liquidity_buffer,
+                                           "Change": steps[-1].net_liquidity_buffer - steps[0].net_liquidity_buffer}])],
                        ignore_index=True)
-    unit = money_unit()
-    st.dataframe(df, width="stretch", hide_index=True, column_config={
-        "Step": st.column_config.TextColumn(),
-        "Net liquidity buffer": st.column_config.NumberColumn(f"Buffer ({unit})", format="%+.2f"),
-        "Change": st.column_config.NumberColumn("Change", format="%+.2f"),
-    })
+    show_table(df, [Col("Step", "Step"), Col("Net liquidity buffer", "Buffer", "signed"),
+                    Col("Change", "Change", "signed")])
 
 
 def ledger_kpis(run: Any, horizon: int) -> list[dict[str, Any]]:
@@ -545,11 +536,7 @@ LEDGER_VIEW = [
 
 
 def render_ledger_table(df: pd.DataFrame, file_stub: str) -> None:
-    u = money_divisor()
-    view = pd.DataFrame({label: (df[col] if col == "day" else df[col] / u) for col, label in LEDGER_VIEW})
-    st.dataframe(view, width="stretch", hide_index=True,
-                 column_config={label: st.column_config.NumberColumn(f"{label} ({money_unit()})", format="%.3f")
-                                for _, label in LEDGER_VIEW[1:]})
+    show_table(df, [Col(col, label, "" if col == "day" else "money") for col, label in LEDGER_VIEW])
     st.download_button("Download ledger (CSV, USD, full precision)", data=df.to_csv(index=False),
                        file_name=f"cashflow_ledger_{file_stub}.csv", mime="text/csv", key="dl_ledger")
 
@@ -589,10 +576,8 @@ def render_provenance(market: Any, calibration: Any, synthetic: bool) -> None:
 
 
 def render_calibration_table(calibration: Any) -> None:
-    vols = pd.DataFrame([{"Commodity": COMMODITY_SPECS[t].name, "Annual vol": v * 100}
-                         for t, v in calibration.annual_vols.items()])
-    st.dataframe(vols, width="stretch", hide_index=True,
-                 column_config={"Annual vol": st.column_config.NumberColumn(format="%.1f%%")})
+    vols = pd.DataFrame([{"name": COMMODITY_SPECS[t].name, "vol": v} for t, v in calibration.annual_vols.items()])
+    show_table(vols, [Col("name", "Commodity"), Col("vol", "Annual volatility", "share")])
 
 
 RISK_MEASURE_NOTES = (
@@ -611,35 +596,32 @@ LEVEL_METRICS = {"physical_inventory_value", "borrowing_base", "revolver_availab
 
 
 def comparison_frame(cols: Sequence[ComparisonColumn]) -> pd.DataFrame:
-    """Metric rows, one column per scenario (short headers) plus the two variances."""
+    """Metric rows in USD, one column per scenario (short headers) plus the two variances."""
     heads = COMPARISON_HEADERS[:len(cols)]
     rows = []
     for key, label in COMPARISON_METRICS:
         row: dict[str, Any] = {"Metric": label}
         for h, c in zip(heads, cols):
             v = c.metrics.get(key)
-            row[h] = None if v is None else _m(v)
+            row[h] = None if v is None else v
         if len(cols) >= 2:
             a, b = cols[0].metrics.get(key), cols[1].metrics.get(key)
-            row["Active less baseline"] = None if a is None or b is None else _m(b - a)
+            row["Active less baseline"] = None if a is None or b is None else b - a
         if len(cols) >= 3:
             b, c3 = cols[1].metrics.get(key), cols[2].metrics.get(key)
-            row["Alternative less active"] = None if b is None or c3 is None else _m(c3 - b)
+            row["Alternative less active"] = None if b is None or c3 is None else c3 - b
         rows.append(row)
     return pd.DataFrame(rows)
 
 
 def render_comparison(cols: Sequence[ComparisonColumn]) -> None:
     df = comparison_frame(cols)
-    numeric = [c for c in df.columns if c != "Metric"]
-    st.dataframe(df, width="stretch", hide_index=True,
-                 column_config={"Metric": st.column_config.TextColumn(width="medium"),
-                                **{c: st.column_config.NumberColumn(c, format="%+.2f" if "less" in c else "%.2f")
-                                   for c in numeric}})
+    show_table(df, [Col("Metric", "Metric"),
+                    *(Col(c, c, "signed" if "less" in c else "money") for c in df.columns if c != "Metric")])
     names = "; ".join(f"{h}: {html.escape(c.label)}, {regime_label(c.regime).lower()}"
                       for h, c in zip(COMPARISON_HEADERS, cols))
-    st.caption(f"{money_unit()}. {names}. Variation margin and combined P&L are signed (+ = received or gain). "
-               "Blank cells are not applicable in this model mode.")
+    st.caption(f"{names}. Variation margin and combined P&L are signed (+ = received or gain). "
+               "n/a: this model does not calculate the figure.")
 
 
 # ---- Saved configurations ---------------------------------------------------------------------------------
@@ -673,7 +655,7 @@ def check_config_for_ui(cfg: WorkbenchConfig) -> None:
     if not 5 <= round(t.im_stepup_trigger * 100) <= 20 or not 0 <= round(t.im_stepup_fraction * 100) <= 50:
         raise ConfigError("IM step-up trigger must be 5% to 20% and step-up size 0% to 50%.")
     if not -20 <= cfg.scenario.parallel_shock_pct <= 20:
-        raise ConfigError("Parallel shock must be between -20% and +20%.")
+        raise ConfigError("Parallel shock must be between −20% and +20%.")
     if any(tk not in cfg.margin.profiles or tk not in cfg.basis for tk in REQUIRED_TICKERS):
         raise ConfigError("Margin and basis settings must cover all six commodities.")
 

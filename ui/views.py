@@ -65,6 +65,7 @@ from ui.charts import (
     build_volatility_history_chart,
 )
 from ui.components import (
+    Col,
     certificate_download_buttons,
     covenant_audit_rows,
     haircut_methodology_expander,
@@ -80,19 +81,22 @@ from ui.components import (
     render_trigger_list,
     render_verdict,
     section_head,
+    show_table,
     solver_audit_rows,
     step_head,
     stress_methodology_expander,
 )
 from ui.theme import (
-    PLOTLY_CONFIG,
+    MINUS,
     bridge_label,
     fmt_millions,
     fmt_pct,
+    fmt_shock,
     fmt_signed_millions,
     localize_figure,
-    money_divisor,
     money_unit,
+    plotly_config,
+    plural,
     polish_figure,
     regime_label,
     regime_status,
@@ -110,13 +114,8 @@ def chart(fig, key: str, title: str = "", subtitle: str = "") -> None:
     with panel(key):
         if title:
             section_head(title, subtitle)
-        st.plotly_chart(localize_figure(fig), width="stretch", height="stretch", theme=None, config=PLOTLY_CONFIG,
+        st.plotly_chart(localize_figure(fig), width="stretch", height="stretch", theme=None, config=plotly_config(),
                         key=key)
-
-
-def _money_column(label: str) -> st.column_config.NumberColumn:
-    """USD millions with two decimals; the unit sits in the header so negatives read as -1.22."""
-    return st.column_config.NumberColumn(f"{label} ({money_unit()})", format="%.2f")
 
 
 def daily_peak_text(plan: ContingencyPlan) -> str:
@@ -141,7 +140,7 @@ def smallest_covering_both(plan: ContingencyPlan) -> tuple[str, str]:
 
 
 def _in_use(v: View) -> str:
-    return "" if v.advanced else " Used when the model mode is Advanced."
+    return "" if v.advanced else " Used when the model is Detailed."
 
 
 def render_headline(v: View, change: float | None) -> None:
@@ -212,23 +211,23 @@ def briefing_panel(v: View) -> None:
         findings.append(("neutral", "Parallel squeeze breakeven <b>"
                          + (fmt_pct(v.be_up) if v.be_up is not None else "none to +20%")
                          + "</b>, deficiency breakeven <b>"
-                         + (fmt_pct(v.be_down) if v.be_down is not None else "none to -20%") + "</b>."))
+                         + (fmt_pct(v.be_down) if v.be_down is not None else f"none to {MINUS}20%") + "</b>."))
         cap_point = next(
             (p for p in v.view_sweep.points if p.shock_pct > 0 and p.shocked_bb >= v.terms.facility_limit), None
         )
         if cap_point is not None:
-            findings.append(("neutral", f"Headroom <b>caps out at {cap_point.shock_pct:+.0%}</b>. Above it "
+            findings.append(("neutral", f"Headroom <b>caps out at {fmt_shock(cap_point.shock_pct)}</b>. Above it "
                                         "the base exceeds the facility limit, so rallies add margin calls "
                                         "but no new availability."))
         if v.bb.capped_buyer_names:
             tier_gain = v.tiers[-1].final_borrowing_base - v.bb.final_borrowing_base
-            findings.append(("neutral", f"<b>{len(v.bb.capped_buyer_names)} buyer(s) capped</b>, "
+            findings.append(("neutral", f"<b>{plural(len(v.bb.capped_buyer_names), 'buyer')} capped</b>, "
                                         f"{fmt_millions(v.bb.concentration_cutback_dollars)} cut back. The "
                                         f"{v.tiers[-1].cap_pct:.1%} tier would add {fmt_millions(tier_gain)}."))
         findings.append(("breach" if v.view_grid.squeeze_share > 0 else "neutral",
                          f"<b>{fmt_pct(v.view_grid.squeeze_share, 0)}</b> of mixed metals/softs grid scenarios "
-                         f"end in a critical squeeze. Worst: metals {v.view_grid.worst_metals_shock:+.0%}, "
-                         f"softs {v.view_grid.worst_softs_shock:+.0%} "
+                         f"end in a critical squeeze. Worst: metals {fmt_shock(v.view_grid.worst_metals_shock)}, "
+                         f"softs {fmt_shock(v.view_grid.worst_softs_shock)} "
                          f"({fmt_signed_millions(v.view_grid.worst_net_buffer)})."))
         fix = next((a for a in v.active_plan.actions if a.feasible), None)
         if v.active_plan.shortfall > 0 and fix is not None:
@@ -267,23 +266,22 @@ def collateral_mix_panel(v: View) -> None:
         section_head("Eligible collateral",
                      f"Total {fmt_millions(v.bb.final_borrowing_base)}. Receivables after the single-buyer cap.")
         mix = pd.DataFrame(
-            [{"Component": i.name, "Eligible": i.eligible_collateral / money_divisor(),
-              "Share": i.eligible_collateral / v.bb.final_borrowing_base * 100 if v.bb.final_borrowing_base else 0.0}
+            [{"Component": i.name, "Eligible": i.eligible_collateral,
+              "Share": i.eligible_collateral / v.bb.final_borrowing_base if v.bb.final_borrowing_base else 0.0}
              for i in v.bb.inventory_items]
-            + [{"Component": "Receivables", "Eligible": v.bb.final_eligible_receivables / money_divisor(),
-                "Share": v.bb.final_eligible_receivables / v.bb.final_borrowing_base * 100
+            + [{"Component": "Receivables", "Eligible": v.bb.final_eligible_receivables,
+                "Share": v.bb.final_eligible_receivables / v.bb.final_borrowing_base
                 if v.bb.final_borrowing_base else 0.0}]
         )
-        st.dataframe(mix, width="stretch", height="content", hide_index=True,
-                     column_config={"Eligible": _money_column("Eligible"),
-                                    "Share": st.column_config.NumberColumn("Share", format="%.1f%%")})
+        show_table(mix, [Col("Component", "Component"), Col("Eligible", "Eligible", "money"),
+                         Col("Share", "Share", "share")], height="content")
 
 
 def risk_drivers_panel(v: View) -> None:
     with panel("drivers"):
         section_head("Risk drivers and responses",
                      "One change at a time against the active scenario's net liquidity buffer"
-                     + (" (advanced model)." if v.advanced else " (legacy model)."))
+                     + (" (detailed model)." if v.advanced else " (standard model)."))
         render_steps_table(v.sensitivities)
 
 
@@ -299,7 +297,7 @@ def breakeven_sentence(v: View) -> str:
     up = (f"If every price rises by {fmt_pct(v.be_up)}, cash runs out" if v.be_up is not None
           else "No parallel rise up to +20% exhausts the cash")
     down = (f"if every price falls by {fmt_pct(abs(v.be_down))}, the collateral no longer covers the loan"
-            if v.be_down is not None else "no parallel fall down to -20% leaves the loan uncovered")
+            if v.be_down is not None else f"no parallel fall down to {MINUS}20% leaves the loan uncovered")
     return f"{up}; {down}."
 
 
@@ -399,13 +397,11 @@ def view_receivables(v: View) -> None:
             section_head("Cap tier sensitivity",
                          f"Borrowing base re-solved at each cap tier, {money_unit()}.")
             tier_df = pd.DataFrame(
-                [{"Tier": f"{t.cap_pct:.1%}", "Base": t.final_borrowing_base / money_divisor(),
-                  "Cutback": t.total_cutback_dollars / money_divisor(), "Capped": t.capped_buyer_count} for t in v.tiers]
+                [{"Tier": f"{t.cap_pct:.1%}", "Base": t.final_borrowing_base,
+                  "Cutback": t.total_cutback_dollars, "Capped": t.capped_buyer_count} for t in v.tiers]
             )
-            st.dataframe(tier_df, width="stretch", hide_index=True,
-                         column_config={"Base": st.column_config.NumberColumn("Base", format="%.2f"),
-                                        "Cutback": st.column_config.NumberColumn("Cutback", format="%.2f"),
-                                        "Capped": st.column_config.NumberColumn("Buyers capped", format="%d")})
+            show_table(tier_df, [Col("Tier", "Tier"), Col("Base", "Base", "money"), Col("Cutback", "Cutback", "money"),
+                                 Col("Capped", "Buyers capped", "int")])
         with panel("solver"):
             section_head("Fixed-point solver check")
             solver_audit_rows(v.bb)
@@ -413,19 +409,19 @@ def view_receivables(v: View) -> None:
 
 def view_stress_sweep(v: View) -> None:
     headline_cards(v)
-    with st.expander("Exchange margin assumptions" + ("" if v.advanced else " (advanced model)")):
+    with st.expander("Exchange margin assumptions" + ("" if v.advanced else " (detailed model)")):
         st.caption("Per-commodity initial margin, contract rounding, margin stress and the margin line." + _in_use(v))
         render_margin_settings(st.session_state.editor_nonce)
     chart(build_stress_sweep_chart(v.view_sweep, v.parallel_shock, v.is_custom), "chart_sweep",
           "Margin-trap stress sweep",
-          f"41 parallel shocks from -20% to +20%. Squeeze breakeven "
+          f"41 parallel shocks from {MINUS}20% to +20%. Squeeze breakeven "
           f"{fmt_pct(v.be_up) if v.be_up is not None else 'none in range'}, deficiency breakeven "
           f"{fmt_pct(v.be_down) if v.be_down is not None else 'none in range'}. Regime counts: "
           + ", ".join(f"{regime_label(k)} {v}" for k, v in v.view_sweep.regime_counts.items()) + "."
           + v.engine_note)
     if v.advanced:
         with panel("margin_dashboard"):
-            section_head("Margin dashboard, active scenario (advanced model)",
+            section_head("Margin dashboard, active scenario (detailed model)",
                          f"{v.scenario}. Whole contracts, per-contract initial margin, basis and margin line "
                          "applied, as in the 41-point sweep above.")
             render_kpi_row(margin_kpis(v.adv))
@@ -435,7 +431,7 @@ def view_stress_sweep(v: View) -> None:
                   "Variation margin paid and additional initial margin (right), variation margin received (left).")
         with col_side:
             with panel("adv_ledger"):
-                section_head("Active shock ledger", "Advanced model")
+                section_head("Active shock ledger", "Detailed model")
                 render_audit_rows([
                     ("Shocked borrowing base", fmt_millions(v.adv.shocked_bb), False),
                     ("Shocked headroom", fmt_millions(v.adv.shocked_headroom), False),
@@ -454,9 +450,9 @@ def view_stress_sweep(v: View) -> None:
         col_rec, col_sens = st.columns(2, gap="medium")
         with col_rec:
             with panel("reconciliation"):
-                section_head("Reconciliation from the legacy model",
+                section_head("Reconciliation from the standard model",
                              "Each assumption added in turn; the changes sum exactly to the difference.")
-                render_steps_table(v.adv_recon, "Advanced model")
+                render_steps_table(v.adv_recon, "Detailed model")
         with col_sens:
             with panel("sensitivity"):
                 section_head("Sensitivity of the buffer", "One change at a time against the active scenario.")
@@ -489,27 +485,14 @@ def view_stress_sweep(v: View) -> None:
     briefing_panel(v)
     with st.expander("Full 41-point sweep table"):
         sweep_df = v.view_sweep.to_dataframe()
-        view = pd.DataFrame({
-            "Shock": sweep_df["shock_pct"] * 100,
-            "Borrowing base": sweep_df["shocked_bb"] / money_divisor(),
-            "Headroom": sweep_df["shocked_headroom"] / money_divisor(),
-            "VM call": sweep_df["vm_outflow"] / money_divisor(),
-            "VM inflow": sweep_df["vm_inflow"] / money_divisor(),
-            "IM step-up": sweep_df["im_addon_outflow"] / money_divisor(),
-            "BB cure": sweep_df["bb_deficiency_cure"] / money_divisor(),
-            "Net buffer": sweep_df["net_liquidity_buffer"] / money_divisor(),
-            "Regime": [regime_label(r) for r in sweep_df["regime"]],
-        })
-        money_cols = ["Borrowing base", "Headroom", "VM call", "VM inflow", "IM step-up", "BB cure", "Net buffer"]
-        if sweep_df["funding_carry_outflow"].abs().max() > 0:
-            view.insert(view.columns.get_loc("Net buffer"), "Interest and carry",
-                        sweep_df["funding_carry_outflow"] / money_divisor())
-            money_cols.insert(-1, "Interest and carry")
-        st.dataframe(
-            view, width="stretch", hide_index=True,
-            column_config={"Shock": st.column_config.NumberColumn("Shock", format="%+.0f%%"),
-                           **{c: _money_column(c) for c in money_cols}},
-        )
+        show_table(sweep_df.assign(regime=[regime_label(r) for r in sweep_df["regime"]]), [
+            Col("shock_pct", "Shock", "shock"), Col("net_liquidity_buffer", "Net buffer", "money"),
+            Col("regime", "Regime"), Col("shocked_bb", "Borrowing base", "money"),
+            Col("shocked_headroom", "Headroom", "money"), Col("vm_outflow", "VM call", "money"),
+            Col("vm_inflow", "VM inflow", "money"), Col("im_addon_outflow", "IM step-up", "money"),
+            Col("bb_deficiency_cure", "BB cure", "money"),
+            *([Col("funding_carry_outflow", "Interest and carry", "money")]
+              if sweep_df["funding_carry_outflow"].abs().max() > 0 else [])])
         st.download_button(
             "Download sweep (CSV, full precision)", data=sweep_df.to_csv(index=False),
             file_name=f"stress_sweep_{'advanced_' if v.advanced else ''}{file_stamp(v.market)}.csv",
@@ -519,7 +502,7 @@ def view_stress_sweep(v: View) -> None:
 
 
 def view_hedging(v: View) -> None:
-    with st.expander("Physical basis assumptions" + ("" if v.advanced else " (advanced model)")):
+    with st.expander("Physical basis assumptions" + ("" if v.advanced else " (detailed model)")):
         render_basis_settings(st.session_state.editor_nonce)
         if not v.advanced:
             st.caption(_in_use(v).strip())
@@ -534,7 +517,7 @@ def view_hedging(v: View) -> None:
                         + (" for every commodity at once." if scope == ALL_COMMODITIES
                            else f" for {scope_names[scope].lower()}; other commodities keep today's hedges.")
                         + " Each ratio is run through the same 41 parallel shocks as the stress sweep."
-                        + (" Advanced engine: whole contracts, so each ratio rounds to a contract count."
+                        + (" Detailed model: whole contracts, so each ratio rounds to a contract count."
                            if v.advanced else ""))
     frontier = (cached_advanced_frontier(*v.inputs, *v.adv_args, scope) if v.advanced
                 else cached_hedge_frontier(*v.inputs, scope))
@@ -547,7 +530,7 @@ def view_hedging(v: View) -> None:
              "context": "Hedged value / physical value" if scope == ALL_COMMODITIES else "Hedged / physical qty"},
             {"label": "Liquidity-optimal ratio", "value": fmt_pct(frontier.recommended_ratio, 0),
              "context": "Most shocks with a buffer at or above zero"},
-            {"label": "Shocks with buffer >= 0", "value": f"{cur_share:.0%} to {frontier.positive_share[best]:.0%}",
+            {"label": "Shocks with no shortfall", "value": f"{cur_share:.0%} to {frontier.positive_share[best]:.0%}",
              "context": "Current vs. liquidity-optimal, of 41 shocks"},
             {"label": "Worst-case buffer", "value": fmt_signed_millions(frontier.min_buffer[best]),
              "context": f"At the optimal ratio; current {fmt_signed_millions(min(nlbs))}"},
@@ -570,21 +553,15 @@ def view_hedging(v: View) -> None:
                          f"Margin need at +20%; basis exposure = hedged notional x {frontier.basis_shock_pct:.0%} "
                          "(illustrative basis move).")
             obj = pd.DataFrame({
-                "Hedge ratio": [r * 100 for r in frontier.ratios],
-                "Worst buffer": [v / money_divisor() for v in frontier.min_buffer],
-                "Crash loss": [v / money_divisor() for v in frontier.crash_value_loss],
-                "Margin need": [v / money_divisor() for v in frontier.max_margin_need],
-                "Basis exposure": [v / money_divisor() for v in frontier.basis_exposure],
-                "Efficient": frontier.pareto_efficient,
+                "ratio": frontier.ratios, "worst": frontier.min_buffer, "crash": frontier.crash_value_loss,
+                "margin": frontier.max_margin_need, "basis": frontier.basis_exposure,
+                "efficient": ["Yes" if e else "No" for e in frontier.pareto_efficient],
             })
-            obj = obj.rename(columns={"Hedge ratio": "Ratio", "Basis exposure": "Basis"})
-            st.dataframe(obj.iloc[::2], width="stretch", height="content", hide_index=True, column_config={
-                "Ratio": st.column_config.NumberColumn(format="%.0f%%", width="small"),
-                "Efficient": st.column_config.CheckboxColumn(width="small"),
-                **{c: st.column_config.NumberColumn(c, format="%+.2f" if c == "Worst buffer" else "%.2f",
-                                                    width="small")
-                   for c in ["Worst buffer", "Crash loss", "Margin need", "Basis"]}})
-            st.caption(f"Amounts in {money_unit()}. Every second ratio shown.")
+            show_table(obj.iloc[::2], [Col("ratio", "Ratio", "ratio"), Col("worst", "Worst buffer", "signed"),
+                                       Col("crash", "Crash loss", "money"), Col("margin", "Margin need", "money"),
+                                       Col("basis", "Basis", "money"), Col("efficient", "Efficient")],
+                       height="content")
+            st.caption("Every second ratio shown.")
     if v.advanced:
         col_pnl, col_cash = st.columns([1.4, 1], gap="medium")
         with col_pnl:
@@ -593,7 +570,7 @@ def view_hedging(v: View) -> None:
                   "settled daily as variation margin, the physical P&L only when the inventory is sold.")
         with col_cash:
             with panel("econ_vs_cash"):
-                section_head("Economic result against cash", "Active scenario, advanced model.")
+                section_head("Economic result against cash", "Active scenario, detailed model.")
                 render_audit_rows([
                     ("Physical inventory P&L", fmt_signed_millions(v.adv.physical_pnl), False),
                     ("Futures hedge P&L", fmt_signed_millions(v.adv.futures_pnl), False),
@@ -613,7 +590,7 @@ def view_hedging(v: View) -> None:
 
 
 def view_funding_plan(v: View) -> None:
-    with st.expander("Daily cash-flow ledger settings" + ("" if v.advanced else " (advanced model)")):
+    with st.expander("Daily cash-flow ledger settings" + ("" if v.advanced else " (detailed model)")):
         render_cashflow_settings(v.receivables)
         if not v.advanced:
             st.caption(_in_use(v).strip())
@@ -650,28 +627,22 @@ def view_funding_plan(v: View) -> None:
     with col_rev:
         with panel("cfp_reverse"):
             section_head("Reverse stress: one commodity at a time",
-                         "Smallest move of a single commodity, others unchanged, searched to +/-100%.")
-            st.dataframe(
-                pd.DataFrame([{"Commodity": b.name,
-                               "Rally that exhausts liquidity": b.squeeze_rally_pct * 100
-                               if b.squeeze_rally_pct is not None else None,
-                               "Fall that opens a deficiency": b.deficiency_fall_pct * 100
-                               if b.deficiency_fall_pct is not None else None} for b in v.plan.breaking_moves]),
-                width="stretch", hide_index=True,
-                column_config={"Rally that exhausts liquidity": st.column_config.NumberColumn(format="%+.1f%%"),
-                               "Fall that opens a deficiency": st.column_config.NumberColumn(format="%+.1f%%")},
-            )
-            st.caption("Blank: no breaking move within +/-100% for that commodity alone.")
+                         "Smallest move of a single commodity, others unchanged, searched up to a move of 100% either way.")
+            show_table(pd.DataFrame([{"name": b.name, "rally": b.squeeze_rally_pct, "fall": b.deficiency_fall_pct}
+                                     for b in v.plan.breaking_moves]),
+                       [Col("name", "Commodity"), Col("rally", "Rally that exhausts liquidity", "shock1"),
+                        Col("fall", "Fall that opens a deficiency", "shock1")])
+            st.caption("n/a: no move of up to 100% in that commodity alone breaks the book.")
     if v.advanced:
         with panel("ledger"):
-            section_head("Daily cash-flow ledger, active scenario (advanced model)",
+            section_head("Daily cash-flow ledger, active scenario (detailed model)",
                          f"The scenario move is reached over {v.cf_settings.ramp_days} business days and then held. "
-                         f"Revolver funds arrive after {v.cf_settings.revolver_delay_days} day(s), margin line after "
+                         f"Revolver funds arrive after {plural(v.cf_settings.revolver_delay_days, 'day')}, margin line after "
                          f"{v.cf_settings.margin_line_delay_days}; deficiency cure due after "
-                         f"{v.cf_settings.cure_grace_days} day(s) of grace.")
+                         f"{plural(v.cf_settings.cure_grace_days, 'day')} of grace.")
             render_kpi_row(ledger_kpis(v.run, v.cf_settings.horizon_days))
             st.plotly_chart(localize_figure(build_ledger_chart(v.ledger_df, v.terms)), width="stretch", theme=None,
-                            config=PLOTLY_CONFIG, key="chart_ledger")
+                            config=plotly_config(), key="chart_ledger")
             with st.expander("Daily ledger table"):
                 render_ledger_table(v.ledger_df, file_stamp(v.market))
                 st.caption("Daily order: price move and margin settlement, collections, interest, borrowing base "
@@ -679,12 +650,12 @@ def view_funding_plan(v: View) -> None:
                            "an illustrative rule: current invoices on their due date, overdue ones after the "
                            "overdue delay, ineligible or listed buyers not at all.")
     else:
-        provenance_note("Switch Model mode to Advanced in the sidebar for the daily cash-flow ledger: funding "
+        provenance_note("Choose the Detailed model in Settings for the daily cash-flow ledger: funding "
                         "delays, interest, collections and the first unfunded day.")
 
 
 def view_monte_carlo(v: View) -> None:
-    with st.expander("Calibration and simulation settings" + ("" if v.advanced else " (advanced model)")):
+    with st.expander("Calibration and simulation settings" + ("" if v.advanced else " (detailed model)")):
         render_simulation_settings()
         st.caption("Calibration window and method drive the cash-flow simulation and the provenance panel. The "
                    "percentile buffers below always use the full loaded history." + _in_use(v))
@@ -730,13 +701,11 @@ def _monte_carlo_results(v: View) -> None:
             section_head("Horizon volatility and worst path",
                          "Standard deviation of the simulated move, and the move on the worst path.")
             vol_df = pd.DataFrame(
-                [{"Commodity": COMMODITY_SPECS[t].name, "Horizon vol": v.mc.horizon_vols[t] * 100,
-                  "Worst-path move": v.mc.worst_scenario_shocks[t] * 100} for t in REQUIRED_TICKERS]
+                [{"name": COMMODITY_SPECS[t].name, "vol": v.mc.horizon_vols[t],
+                  "worst": v.mc.worst_scenario_shocks[t]} for t in REQUIRED_TICKERS]
             )
-            st.dataframe(vol_df, width="stretch", hide_index=True,
-                         column_config={"Horizon vol": st.column_config.NumberColumn(
-                                            f"{v.mc.horizon_days}d vol", format="%.2f%%"),
-                                        "Worst-path move": st.column_config.NumberColumn(format="%+.2f%%")})
+            show_table(vol_df, [Col("name", "Commodity"), Col("vol", f"{v.mc.horizon_days}-day volatility", "pct"),
+                                Col("worst", "Worst-path move", "shock2")])
     if is_synthetic(v.market) and not v.market.source_label.startswith("Factor"):
         provenance_note("The synthetic sample draws each commodity independently, so correlations are near "
                         "zero. Switch to the live feed for observed co-movement.")
@@ -766,16 +735,16 @@ def _monte_carlo_results(v: View) -> None:
         col_fan, col_prob = st.columns([2.1, 1], gap="medium")
         with col_fan:
             section_head("Net liquidity buffer by day", "Median with 25th to 75th and 5th to 95th percentile bands.")
-            st.plotly_chart(localize_figure(build_runway_fan_chart(v.runway)), width="stretch", theme=None, config=PLOTLY_CONFIG,
+            st.plotly_chart(localize_figure(build_runway_fan_chart(v.runway)), width="stretch", theme=None, config=plotly_config(),
                             key="chart_runway_fan")
         with col_prob:
             section_head("Share of paths already short", "Cumulative, by trading day.")
             st.plotly_chart(polish_figure(build_runway_breach_chart(v.runway)), width="stretch", theme=None,
-                            config=PLOTLY_CONFIG, key="chart_runway_prob")
+                            config=plotly_config(), key="chart_runway_prob")
 
     if v.advanced:
         with panel("cf_mc"):
-            section_head("Daily cash-flow simulation (advanced model)",
+            section_head("Daily cash-flow simulation (detailed model)",
                          f"{v.cfmc.n_paths:,} paths of {v.cfmc.horizon_days} business days through the daily ledger: "
                          f"method: {SIM_METHOD_LABELS[v.cfmc.method]}, {v.calibration.window_label} calibration, "
                          f"seed {v.cfmc.seed}. Funding delays, interest, collections and cure grace included.")
@@ -786,11 +755,11 @@ def _monte_carlo_results(v: View) -> None:
                 section_head("Available liquidity by day", "Median with 25th to 75th and 5th to 95th percentiles.")
                 st.plotly_chart(localize_figure(build_liquidity_fan_chart(
                     days, v.cfmc.liquidity_percentiles_by_day, "Available liquidity (USD M)")), width="stretch",
-                    theme=None, config=PLOTLY_CONFIG, key="chart_cf_fan")
+                    theme=None, config=plotly_config(), key="chart_cf_fan")
             with col_prob:
                 section_head("Share of paths with an unfunded day", "Cumulative, by business day.")
                 st.plotly_chart(polish_figure(build_probability_chart(days, [0.0, *v.cfmc.prob_shortfall_by_day], "Paths short (%)")),
-                                width="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_cf_prob")
+                                width="stretch", theme=None, config=plotly_config(), key="chart_cf_prob")
     col_prov, col_cal = st.columns([1.6, 1], gap="medium")
     with col_prov:
         with panel("provenance"):
@@ -815,7 +784,7 @@ def _monte_carlo_results(v: View) -> None:
                  "context": f"Expected {fmt_pct(bt.expected_rate, 1)}"},
             ])
             st.plotly_chart(localize_figure(build_backtest_chart(bt.frame)), width="stretch", theme=None,
-                            config=PLOTLY_CONFIG, key="chart_backtest")
+                            config=plotly_config(), key="chart_backtest")
         provenance_note("Counterfactual: today's hedge book applied to past price moves of the active feed. "
                         + bt.note + (" The bundled feeds are synthetic, so this checks internal consistency "
                                      "only, not real-world performance." if is_synthetic(v.market) else ""))
@@ -841,15 +810,11 @@ def view_borrowing_base(v: View) -> None:
             kinds = {"absolute": "Gross", "relative": "Adjustment", "total": "Subtotal"}
             recon = pd.DataFrame(
                 [{"Line": bridge_label(w.label), "Type": "Total" if i == len(v.bb.waterfall) - 1 else kinds[w.measure],
-                  "Amount": w.amount / money_divisor(), "Running total": w.running_total / money_divisor()}
-                 for i, w in enumerate(v.bb.waterfall)]
+                  "Amount": w.amount, "Running total": w.running_total} for i, w in enumerate(v.bb.waterfall)]
             )
-            styled = recon.style.apply(
-                lambda r: ["font-weight: 600" if r["Type"] in ("Subtotal", "Total") else "" for _ in r], axis=1
-            ).format({"Amount": "{:,.2f}", "Running total": "{:,.2f}"})
-            st.dataframe(styled, width="stretch", hide_index=True,
-                         column_config={"Amount": f"Amount ({money_unit()})",
-                                        "Running total": f"Running total ({money_unit()})"})
+            show_table(recon, [Col("Line", "Line"), Col("Type", "Type"), Col("Amount", "Amount", "money"),
+                               Col("Running total", "Running total", "money")],
+                       strong_rows=[i for i, t in enumerate(recon["Type"]) if t in ("Subtotal", "Total")])
 
 
 def view_heatmap(v: View) -> None:
@@ -864,7 +829,7 @@ def view_heatmap(v: View) -> None:
             {"label": "Grid scenarios in critical squeeze", "value": fmt_pct(v.view_grid.squeeze_share, 1),
              "context": f"{squeeze_count} of {len(v.view_grid.metals_axis) ** 2} combinations"},
             {"label": "Worst grid scenario", "value": fmt_signed_millions(v.view_grid.worst_net_buffer),
-             "context": f"Metals {v.view_grid.worst_metals_shock:+.1%}, softs {v.view_grid.worst_softs_shock:+.1%}"},
+             "context": f"Metals {fmt_shock(v.view_grid.worst_metals_shock, 1)}, softs {fmt_shock(v.view_grid.worst_softs_shock, 1)}"},
             {"label": "Active scenario", "value": fmt_signed_millions(v.active_nlb),
              "status": v.status, "status_text": regime_label(v.active_regime),
              "context": "On the grid (circled)" if cell_nlb is not None
@@ -912,7 +877,7 @@ def view_replays(v: View) -> None:
                      "context": "Trading days with a buffer below zero"},
                     {"label": "Peak variation margin call", "value": fmt_millions(crisis.peak_vm_outflow),
                      "context": f"cumulative, on {crisis.peak_vm_date}"},
-                    {"label": "Largest move", "value": f"{crisis.max_moves[biggest]:+.1%}",
+                    {"label": "Largest move", "value": f"{fmt_shock(crisis.max_moves[biggest], 1)}",
                      "context": f"{COMMODITY_SPECS[biggest].name}, from episode start"},
                 ]
             )
@@ -950,17 +915,11 @@ def view_replays(v: View) -> None:
                   "Stressed buffer = cash + headroom + 5-day net variation margin - deficiency cure.")
             with st.expander("Daily replay table"):
                 rf = v.replay.frame.reset_index()
-                view = pd.DataFrame({
-                    "Date": rf["date"].dt.date,
-                    "Borrowing base": rf["borrowing_base"] / money_divisor(),
-                    "Headroom": rf["headroom"] / money_divisor(),
-                    "BB cure": rf["bb_deficiency_cure"] / money_divisor(),
-                    "Daily VM": rf["daily_vm"] / money_divisor(),
-                    "5-day VM": rf["rolling_vm"] / money_divisor(),
-                    "Stressed buffer": rf["stressed_buffer"] / money_divisor(),
-                })
-                st.dataframe(view, width="stretch", hide_index=True,
-                             column_config={c: _money_column(c) for c in view.columns if c != "Date"})
+                show_table(rf.assign(date=rf["date"].dt.date), [
+                    Col("date", "Date"), Col("stressed_buffer", "Stressed buffer", "money"),
+                    Col("borrowing_base", "Borrowing base", "money"), Col("headroom", "Headroom", "money"),
+                    Col("bb_deficiency_cure", "BB cure", "money"), Col("daily_vm", "Daily VM", "money"),
+                    Col("rolling_vm", "5-day VM", "money")])
                 st.download_button(
                     "Download replay (CSV, full precision)", data=rf.to_csv(index=False),
                     file_name=f"historical_replay_{file_stamp(v.market)}.csv",
