@@ -3,8 +3,8 @@
 Complete hand-over context for the **Commodity Liquidity Workbench**. Read this first in a new conversation.
 `CLAUDE.md` is the short rule sheet; `README.md` is the public-facing brief; this file is the full picture.
 
-Last updated: 2026-11-23, on branch `feature/advanced-liquidity-model` after the institutional model upgrade
-(317 tests passing). The upgrade is described in section 15, `docs/METHODOLOGY.md` and
+Last updated: 2026-12-24, on branch `feature/professional-product` after the product redesign (section 16, 363 tests
+passing). The November model upgrade is described in section 15, `docs/METHODOLOGY.md` and
 `docs/IMPLEMENTATION_STATUS.md`.
 
 ---
@@ -44,7 +44,7 @@ From the repository root:
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python 3.11+ required
 .venv/bin/python -m streamlit run app.py          # opens on http://localhost:8501
-.venv/bin/python -m pytest                        # 317 tests, about 90 s
+.venv/bin/python -m pytest                        # 363 tests, about 60 s
 .venv/bin/python -m core.data_feed --generate-sample   # regenerate data/sample_prices.csv (deterministic)
 ```
 
@@ -70,7 +70,7 @@ Environment facts that matter:
 ## 3. Repository layout
 
 ```
-app.py                  1246 lines  Streamlit entry point: sidebar, header, verdict, 5 sections with sub-tabs (presentation only)
+app.py                  Streamlit entry point: sidebar, header, scenario bar, 5 sections with sub-tabs; draws the open tab only
 core/                    pure Python models; MUST NOT import streamlit or plotly (enforced by tests)
   __init__.py             lazy PEP 562 exports of the public API (avoids runpy double-import warning)
   schemas.py              Pydantic v2 models, LiquidityRegime, COMMODITY_SPECS, defaults, presets
@@ -82,6 +82,7 @@ core/                    pure Python models; MUST NOT import streamlit or plotly
   hedge_optimizer.py      hedge-ratio frontier
   crisis_replay.py        real crisis episodes from Yahoo Finance applied to today's book
   contingency.py          contingency funding plan: reverse stress, triggers, sized remedial actions
+  plan_check.py           each remedial action against the daily engine
   advanced_schemas.py     advanced model inputs and results (margin profiles, basis, scenario spec, cash flow)
   margin_engine.py        whole-contract hedges, variation margin, per-contract initial margin, defaults
   basis_risk.py           physical vs futures prices, economic P&L identity, basis presets A to E
@@ -111,12 +112,17 @@ ui/                      presentation layer
   cache.py                st.cache_data wrappers and data-status label
   report.py               self-contained HTML credit committee report
   treasury_views.py       Treasury, Credit, Case study 2022 tabs, Overview projection, stochastic frontier panel
+  controls.py             facility sidebar, scenario bar, settings drawer, market loading, presets, reset
+  state.py                pending table edits, commits when a tab closes, values of widgets that are not drawn
+  view_model.py           View: every figure of a run, computed only when a tab asks for it
+  views.py                one function per tab
+  motion.py               counting headline and playable 2022 case study (st.components.v2)
   treasury_charts.py      figures for those views (case study figures in EUR, never converted)
 docs/                    dashboard.png, METHODOLOGY.md (new models), IMPLEMENTATION_STATUS.md (upgrade log)
 .github/workflows/ci.yml static checks, financial benchmarks, full suite with coverage, server health check
 requirements-dev.txt     ruff and pytest-cov for CI
 data/sample_prices.csv   260 business days ending 2026-11-20, six tickers, generated with seed 42
-tests/                   317 tests (see section 10)
+tests/                   363 tests (see section 10)
 .streamlit/config.toml   native light theme (mirrors ui/theme.py), headless server, error detail level
 requirements.txt         bounded to tested major versions
 README.md                public brief; CLAUDE.md short rules; PROJECT_CONTEXT.md this file
@@ -140,17 +146,14 @@ live in `ui/` and `app.py`.
 
 1. `st.set_page_config` (title "Commodity Liquidity Workbench", wide layout, `initial_sidebar_state="auto"`
    so phones start with the sidebar collapsed), `inject_custom_css()`, `init_session_state()`.
-2. Sidebar, in this order: Portfolio and facility (returns `FacilityTerms`), Market data (returns
-   `MarketLoadResult`, plus reporting currency select), Stress scenario (parallel shock or per-commodity
-   overrides), Simulation (Monte Carlo horizon and paths), Reset, About (author panel).
-3. Reporting currency resolved via `cached_fx_rate` and set with `set_display_currency` (a `ContextVar`).
-4. Tabs are created; the Inventory and Receivables editors render first because every other view needs the
-   edited positions and receivables.
-5. Calculations: `compute_portfolio_inventory` -> `calculate_borrowing_base` -> `run_stress_scenario`
-   (active shock) -> `compare_concentration_cap_tiers` -> cached suite (`run_stress_sweep`,
-   `run_shock_grid`, `run_historical_replay`) -> cached `run_liquidity_monte_carlo` -> cached
-   `run_liquidity_runway` -> `build_contingency_plan`.
-6. Header and verdict are filled into a container created above the tabs; then each tab renders.
+2. Requests from the settings drawer run (`run_pending_request`), a shared link is applied, and the edits of closed
+   tabs are folded into the book (`commit_edits_of_closed_tabs`).
+3. Sidebar: facility terms only. Header and scenario bar (shock slider, preset, per-commodity shocks, regime pill).
+4. Market data loads (`load_market`), the reporting currency is set (a `ContextVar`), and a `View` is created. Its
+   figures are `cached_property` values: borrowing base, stress, sweep, Monte Carlo, plan and so on are computed only
+   when something on screen asks for them.
+5. `st.tabs` with stable keys and `on_change="rerun"`; only the open section and its open tab are drawn. Daily cash,
+   credit, case study, Monte Carlo results and the Overview day-by-day block are `st.fragment`s.
 
 ### 4.3 Caching (`ui/cache.py`)
 
@@ -228,10 +231,11 @@ reproducibility and array columns. `METALS_TICKERS = (GC, HG)`, `SOFTS_TICKERS =
 Positions (physical / hedged): Gold 9,000 / 9,000 oz; Copper 5.5M / 4.675M lbs; Lumber 32,000 / 19,200 mbf;
 Cocoa 2,900 / 2,610 MT; Coffee 4.5M / 3.825M lbs (102 contracts); Sugar 44.8M / 35.84M lbs (320 contracts).
 
-Receivables (gross, days past due, investment grade): Barry Callebaut AG 28.0M, 18, IG; Cargill Cocoa &
-Chocolate 21.5M, 24, IG; Olam Food Ingredients 8.5M, 32, IG; West Coast Lumber Supply 5.2M, 41, non-IG;
-Midwest Copper Fabricators 4.1M, 14, non-IG; Hanseatic Coffee Roasters 9.5M, 21, IG; Coastal Confectionery
-Group 3.8M, 37, non-IG; Artisanal Roasters Co. 2.4M, 104 (ineligible), non-IG.
+Receivables (fictional buyers; gross, due date or days late, investment grade): Example Chocolate AG 28.0M, due
+in 12, IG; Example Cocoa Traders 21.5M, due in 26, IG; Example Food Ingredients 8.5M, 8 days late, IG; Example
+Lumber Supply 5.2M, due in 41, non-IG; Example Copper Works 4.1M, due in 19, non-IG; Example Coffee Roasters
+9.5M, due in 33, IG; Example Confectionery Group 3.8M, 17 days late, non-IG; Example Specialty Roasters 2.4M,
+104 days late, non-IG.
 
 `FacilityTerms` defaults: limit 140M, drawn 133M, unrestricted cash 5.5M, baseline IM 6.0M, single-buyer cap
 15%, IM step-up trigger 10%, IM step-up 20% of baseline IM, aging limit 90 days, advance rates IG 85% /
@@ -283,8 +287,8 @@ Breakevens are linear interpolations: upside where NLB crosses zero, downside wh
 Scenario analytics (`scenario_analytics.py`):
 - Shock grid: 17 x 17, metals shock vs softs/lumber shock, -20% to +20% in 2.5% steps.
 - Monte Carlo LaR: winsorized daily log-return covariance over the last 250 observations, Cholesky,
-  lognormal horizon moves (1, 5, 10, 20 days), default 5,000 paths, seed 7. LaR 95% / 99% are the 5th / 1st
-  percentile of simulated NLB (a buffer level, not a loss); ES 95% is the mean of the worst 5%. Fewer than 20
+  lognormal horizon moves (1, 5, 10, 20 days), default 5,000 paths, seed 7. The "5th percentile buffer" (and 1st) is
+  a level of simulated NLB, not a loss; ES 95% is the mean of the worst 5%. Fewer than 20
   returns falls back to reference vols with zero correlation.
 - Liquidity runway: 20 trading days of daily correlated paths (same covariance), seed 11, paths = sidebar
   path count. Each day applies the cumulative move since today through the engine; a path "runs short" on
@@ -328,7 +332,7 @@ Current default book (`tests/test_default_book.py`):
 | --- | --- |
 | Gross / eligible inventory | 110.07M / 79.80M; hedged notional 93.49M |
 | Gross AR / pre-cap eligible AR | 83.00M / 67.20M |
-| Borrowing base at 15% cap | 144.94M; Barry Callebaut capped; cutback 2.06M; 2 iterations |
+| Borrowing base at 15% cap | 144.94M; Example Chocolate AG capped; cutback 2.06M; 2 iterations |
 | 17.5% / 20% cap tiers | 147.00M / 147.00M (none capped) |
 | Baseline headroom / NLB | 7.00M / +12.50M Healthy (base already above the 140M limit) |
 | +1% | NLB +11.57M Margin trap |
@@ -340,7 +344,7 @@ Current default book (`tests/test_default_book.py`):
 | Single-commodity breaking rallies | Gold +46.3%, Copper +55.6%, Cocoa +53.1%; Lumber, Coffee, Sugar none to +100% |
 
 Legacy four-commodity book (original specification, pinned in `tests/conftest.py` fixtures `positions`,
-`receivables`, `terms`, `sweep`; do not change): BB 114.12M (Barry and Cargill capped, 5.29M cutback),
+`receivables`, `terms`, `sweep`; do not change): BB 114.12M (two largest buyers capped, 5.29M cutback),
 17.5% tier 118.98M, 20% tier 119.41M, baseline NLB +9.62M, +14% NLB -1.22M, -20% cure 13.65M,
 breakevens +12.41% / -5.45%, sweep 15 / 7 / 11 / 8. These prove the engines are unchanged.
 
@@ -359,38 +363,38 @@ covered before August 2022.
 
 ### 7.1 Layout
 
-- **Header** (`render_header`): one quiet line with the title "Commodity Liquidity Workbench" and "Lademacher
-  Commodities (illustrative book)", then data status, model, scenario, cap tier, Monte Carlo paths and horizon,
-  commodity count, price date and reporting currency (with rate, source and date when not USD).
-- **Verdict** (`render_verdict`): net liquidity buffer with regime badge, explanation and no-shock baseline,
-  beside the liquidity runway (`runway_html`): available cash above cash calls on one scale, the difference
-  drawn as a shortfall or surplus. A test checks that the bars reconcile to the printed buffer.
-- **Supporting metrics** (`render_kpi_row`): headroom before shock, margin cash need, margin financing, and
-  LaR 95% (first unfunded day in advanced mode).
-- **Methodology and use case** expander (collapsed) under the verdict.
-- **Sections and tabs** (exact labels, asserted in tests): Overview; Collateral (Borrowing base, Inventory,
-  Receivables); Stress (Stress sweep, Scenario heatmap, Monte Carlo LaR, Replays, Case study 2022); Treasury
-  (Daily cash, Credit); Plan (Funding plan, Hedging). Sections are the outer `st.tabs`, views the nested ones.
+- **Header**: title, data-source chip ("Synthetic sample prices" or the live date), and three buttons: Guide
+  (methodology drawer), Report (HTML download), Settings (right-hand drawer: model, market data, simulation,
+  configuration, share link, reset, author).
+- **Scenario bar** (`scenario_bar`, sticky): shock slider, preset (applies when picked), per-commodity shocks, regime.
+- **Sections and tabs** (sticky, stable keys `tabs_main`, `tabs_collateral`, `tabs_stress`, `tabs_treasury`,
+  `tabs_plan`): Overview; Collateral (Borrowing base, Inventory, Receivables); Stress (Stress sweep, Scenario heatmap,
+  Comparison, Monte Carlo, Replays, Case study 2022); Treasury (Daily cash, Credit); Plan (Funding plan, Hedging).
+- **Overview**: dismissible hint; "Can we pay?" (hero: counting headline, change chip, regime, runway bars that reconcile
+  to the printed buffer); "When does it break?" (buffer chart with named zones and breakevens); "What fixes it?" (top
+  three actions, each with two checks); "And day by day?" (daily engine, with the reason its figures differ).
+- **Other tabs** start with a one-line summary (buffer, regime, scenario), then the content.
 
 | Tab | Content |
 | --- | --- |
-| Overview | Credit committee report button (HTML); NLB across parallel shocks chart with regime shading; treasury briefing (findings derived from current numbers); eligible collateral table |
-| Borrowing base | Waterfall bridge; covenant position rows; CSV and JSON certificate downloads (USD); reconciliation ledger with bold subtotals |
+| Overview | The three steps and the day-by-day block described above |
+| Borrowing base | Eligible collateral table; waterfall bridge; covenant position rows; CSV and JSON certificate downloads (USD); reconciliation ledger with bold subtotals |
+| Comparison | Baseline, active and saved alternative; risk drivers one at a time |
 | Inventory | Validated inventory editor (physical and hedged qty editable); haircut decomposition; 30-day vol history |
 | Receivables | Validated receivables editor (add, edit, delete rows); concentration chart; cap tier table; solver check |
-| Stress sweep | Two-panel 41-point sweep; sources and uses waterfall; active shock ledger; full sweep table and CSV; methodology |
+| Stress sweep | KPI row; treasury briefing; two-panel 41-point sweep; sources and uses waterfall; active shock ledger; full sweep table and CSV; methodology |
 | Scenario heatmap | KPI row; 17 x 17 metals vs softs heatmap with zero contour and active point |
-| Monte Carlo LaR | KPI row (LaR 95/99, ES, probabilities); distribution with red tail; correlation matrix; horizon vol table; liquidity runway section (KPIs, fan chart, cumulative shortfall chart) |
+| Monte Carlo | KPI row (5th and 1st percentile buffer, ES, probabilities with horizon and start); distribution with red tail; correlation matrix; horizon vol table; liquidity runway section (KPIs, fan chart, cumulative shortfall chart) |
 | Hedging | Commodity selector; KPI row; hedge frontier chart (buffer in rally, crash and worst case; unprotected loss) |
 | Funding plan | Target selector (active / worst sweep point); KPI row; ranked remedial actions; early-warning triggers; single-commodity reverse stress table |
 | Replays | Selector: loaded price history or one of four real episodes; provenance note; KPI row; three-panel chart; daily table and CSV for loaded history |
 | Daily cash | Settings expander; deterministic daily projection (KPIs, liquidity and facility chart, cash flow waterfall, haircut sensitivity, ledger with CSV); path Monte Carlo (KPIs with sampling intervals, fan, survival, funding and deterioration distributions, tail decomposition, JSON export); validation expander (off by default) |
 | Credit | LGD and insurance sliders; exposure, ECL and concentration; deterministic credit stress table; scheduled vs simulated credit Monte Carlo |
-| Case study 2022 | Button loads observed TTF data; assumption inputs (EUR); KPIs; variant table and CSV; price and margin chart; cash by variant; ledger CSV |
+| Case study 2022 | Button loads observed TTF data; assumption inputs (EUR); KPIs; Play the year (browser-side animation of precomputed frames); variant table and CSV; price and margin chart; cash by variant; ledger CSV |
 
-The Overview also shows a "Daily treasury projection" panel and the Hedging tab a stochastic frontier panel.
+The Hedging tab also shows a stochastic frontier panel.
 
-### 7.2 Sidebar and session-state keys
+### 7.2 Session-state keys
 
 Do not rename these keys; tests and callbacks depend on them.
 
@@ -400,11 +404,11 @@ Do not rename these keys; tests and callbacks depend on them.
 | `margin_line_m` | number input (USD M) | 0 |
 | `cap_tier` | radio 15.0 / 17.5 / 20.0 | 15.0 |
 | `im_trigger_pct`, `im_addon_pct` | sliders | 10, 20 |
-| `feed_mode` | radio: bundled sample / live Yahoo / upload CSV | bundled sample |
+| `feed_mode` | radio in Settings: synthetic sample / factor sample / live Yahoo / upload CSV | synthetic sample |
 | `winsorize` | checkbox (5-sigma return winsorization) | True |
 | `report_ccy` | select USD / EUR / CHF / GBP | USD |
 | `parallel_shock` | slider -20..20 | 14 |
-| `preset_name` + `apply_preset_btn` | select + button (callback) | first preset |
+| `preset_name` | select in the scenario bar, applies on change | none |
 | `override_enabled`, `shock_<TICKER>` | checkbox + six sliders -30..30 | False, 14 |
 | `mc_horizon`, `mc_sims` | segmented control, select slider | 5, 5000 |
 | `hedge_scope` | select (Hedging tab) | `ALL` |
@@ -416,18 +420,18 @@ Advanced model keys (all reset by `reset_btn`; defaults in `ui/advanced_views.AD
 
 | Key | Widget (tab) | Default |
 | --- | --- | --- |
-| `model_mode` | sidebar radio Legacy / Advanced | `legacy` |
+| `model_mode` | Settings radio Standard / Detailed | `legacy` |
 | `contract_policy`, `im_mode`, `release_excess_im`, `apply_trigger_rule`, `ml_cut_pct` | Stress sweep, margin expander | `nearest`, `per_contract`, True, True, 0 |
 | `margin_preset` + `apply_margin_preset_btn` | Stress sweep | first preset |
 | `basis_preset` + `apply_basis_preset_btn` | Hedging, basis expander | A. Stable basis |
-| `calib_window`, `sim_method`, `basis_vol`, `cf_mc_paths`, `bt_window` | Monte Carlo LaR | 250 days, gaussian, 0, 2000, 125 |
+| `calib_window`, `sim_method`, `basis_vol`, `cf_mc_paths`, `bt_window` | Monte Carlo | 250 days, gaussian, 0, 2000, 125 |
 | `cf_horizon`, `cf_ramp`, `cf_rev_rate`, `cf_ml_rate`, `cf_day_count`, `cf_rev_delay`, `cf_ml_delay`, `cf_cure_grace`, `cf_invoice_terms`, `cf_overdue_delay`, `cf_noncollected`, `cf_repay_ml`, `cf_sweep`, `cf_min_cash_m`, `cf_ml_cut_day` | Funding plan, ledger expander | 20, 5, 7.0, 8.0, 360, 1, 0, 2, 60, 15, [], True, True, 0, 1 |
-| `save_alt_btn`, `clear_alt_btn` | Overview comparison | |
-| `dl_config`, `config_upload`, `apply_config_btn` | sidebar Configuration | |
+| `save_alt_btn`, `clear_alt_btn` | Comparison | |
+| `dl_config`, `config_upload`, `apply_config_btn` | Settings drawer | |
 
 Advanced editors: `margin_editor_{nonce}` over `margin_df` and `basis_editor_{nonce}` over `basis_df` (latest
-edits in `margin_edited_df` / `basis_edited_df`). They are always rendered (inside collapsed expanders) so
-edits survive switching model mode. Other advanced state: `compare_alt` (saved alternative ScenarioSpec JSON),
+edits in `margin_edited_df` / `basis_edited_df`). They are drawn in both
+modes; closing their tab commits the edits. Other advanced state: `compare_alt` (saved alternative ScenarioSpec JSON),
 `active_spec_json`, `terms_base` (facility terms from a restored configuration that have no widget),
 `config_error`, `config_message`. Every callback that bumps the nonce first calls `commit_pending_edits`.
 
@@ -439,9 +443,9 @@ unconditional, `tr_window` "250 days", `tr_seed` 31, `tr_conf` 0.95, `tr_credit`
 `tr_emergency_m` 0, `tr_validate` False, `cr_lgd` 0.6, `cr_insurance` 0, `hf_max_breach` 1.0, `cs_alt_line_m`
 150, `cs_cash_m` 25, `cs_hedge` 1.0, `cs_loaded` False (set by the case study button), `cs_variant`.
 
-Other session state: `editor_nonce` (incremented only by Reset, the presets and Apply configuration), `inventory_df`,
+Other session state: `editor_nonce` (incremented only by Reset, presets, a restored configuration and closing a tab with edits), `inventory_df`,
 `receivables_df` (canonical editor baselines), `inventory_edited_df`, `receivables_edited_df` (latest edits;
-Apply preset copies them into the baselines before bumping the nonce), `active_regime` (string, used by tests).
+a preset copies them into the baselines before bumping the nonce), `active_regime` (string, used by tests).
 
 Editors: keys `inv_editor_{nonce}` and `ar_editor_{nonce}`. The inventory editor is keyed with
 `num_rows="fixed"`, so Streamlit 1.67 keeps edits when calculated column values change; calculated columns
@@ -453,7 +457,8 @@ invalid rows fall back or are excluded with a warning.
 
 `ui/theme.py` holds a `ContextVar` with a `DisplayCurrency(code, symbol, usd_per_unit, source, as_of)`.
 `fmt_millions`, `fmt_signed_millions`, `fmt_currency`, `money_divisor()` and `money_unit()` read it;
-`localize_figure(fig)` swaps "$" and "USD M" text in figures. The model, inputs (labelled USD M), editors and
+`localize_figure(fig)` swaps "$" and "USD M" text in figures, and `plotly_config()` gives Plotly the currency symbol as
+a locale, so number formats put the sign before it. The model, inputs (labelled USD M), editors and
 certificate exports always stay in USD. Explanations shown in the UI come from
 `components.regime_explanation_text` (the core classifier's own text is in USD and is used only in exports).
 Download-button callables run on another thread, so `build_report_html` receives the currency explicitly and
@@ -479,37 +484,37 @@ only (no LinkedIn, no public email). Every place the house name appears says it 
 Light institutional theme, set natively in `.streamlit/config.toml` and mirrored in `ui/theme.py`
 (change both together).
 
-- Canvas `#F6F7F9`, surfaces `#FFFFFF`, sidebar `#F0F2F5`, borders `#E2E6EC`, gridlines `#ECEFF4`;
-  text `#0F172A` / `#475569` / `#64748B`; accent navy `#1B4965`, hover `#2C6E91`.
+- Canvas `#F5F5F7`, surfaces `#FFFFFF`, sidebar `#FBFBFD`, borders `#E5E5EA`; text `#1D1D1F` / `#424245` / `#6E6E73`;
+  accent `#0071E3`, small blue text `#0060C2`.
 - Semantic status colours (`STATUS`), used only for states the model defines: healthy `#166534` on
   `#ECFDF3`; caution `#9A3412` on `#FFF7ED` (margin trap, BB deficiency, data fallback); breach `#991B1B` on
   `#FEF2F2` (critical squeeze, buffer below zero). Never invent thresholds to colour something.
 - Commodity colours with line dashes: Gold `#9B8018` solid, Copper `#AA5C35` dash, Lumber `#386A52` dot,
   Cocoa `#6D4A3C` dashdot, Coffee `#3E2C23` longdash, Sugar `#7C8DA6` longdashdot; portfolio `#0F172A`;
   reference lines `#64748B` dashed.
-- Fonts: Inter (interface) and JetBrains Mono (numbers), loaded via theme font URLs with system fallbacks.
-  Radius 14 px for panels and cards, 10 px base, 8 px buttons; 1 px borders with the soft `SHADOW["card"]`
-  (raised on hover). One navy gradient surface, the verdict (`.verdict`, with the liquidity runway bars); a plain text
-  header; pill sections with underlined sub-tabs; the page itself stays light.
-  No glows, emojis, keyframe animations or decorative icons.
+- Text sizes `FONT_SIZES` (12, 14, 17, 20, 26 px) plus one fluid headline size; never below 12 px in charts. System font
+  first, Inter as web fallback, JetBrains Mono for bridge values. Radii in `RADIUS`, shadows in `SHADOW`.
+- Motion through `MOTION` tokens (bars 350 ms, count 400 ms, regime 250 ms, tab 200 ms, content 180 ms), all off
+  under `prefers-reduced-motion: reduce`. No keyframe animations. Only elements that open something lift on hover.
+- Numbers: `fmt_number` (true minus, sign before currency, no signed zero, n/a).
 - Chart text never sits under a line: `polish_figure()` (called by `localize_figure`, or directly for
   figures that are not localized) adds a surface-coloured halo to annotations and outside labels, makes
   annotation chips opaque and anchors top legends to the figure frame so wrapped legend rows get room.
   The heatmap's $0 frontier is drawn along cell edges (`_sign_boundary`), never through cell values.
 - Charts: one `apply_institutional_layout()`; titles live in the surrounding panel heading (`chart()` helper
-  in `app.py`), never inside the figure; `st.plotly_chart(..., width="stretch", theme=None,
-  config=PLOTLY_CONFIG)`; single y-axis per panel (use `make_subplots` rows, never dual axes); waterfall
+  in `ui/views.py`), never inside the figure; `st.plotly_chart(..., width="stretch", theme=None,
+  config=plotly_config())`; single y-axis per panel (use `make_subplots` rows, never dual axes); waterfall
   totals use `y=None`; add `add_vrect`/`add_hrect` to a subplot only after it has a trace (Plotly silently
   drops shapes on empty subplots).
 - White analytical panels are keyed containers `st.container(key="panel_<name>")`, styled through the
   stable `st-key-panel_*` class.
-- Tables: hide indices; money in the reporting currency with the unit in the header (`_money_column`, values
-  like `-24.35` under "Amount (USD M)"); bold subtotals via a pandas Styler. Long text goes in wrapped HTML rows
-  (`render_action_list`, `render_trigger_list`, `render_audit_rows`), not narrow dataframe columns.
+- Tables: `show_table(df, [Col(field, label, kind)], details=[...])`; money kinds put the unit in the header; columns
+  that do not fit at 1440 px sit behind "Show details". Long text goes in wrapped HTML rows (`render_action_list`,
+  `render_trigger_list`, `render_audit_rows`).
 - Copy: plain, factual, sentence case, no buzzwords, no em-dashes or en-dashes (a test scans `app.py`,
   `ui/*.py` and `README.md` for em-dashes). Units on every input label.
-- Checked layouts: 1440 x 900 (primary), 1280 x 800, 1920 x 1080 (content capped at 1480 px), 390 px wide
-  (Overview only).
+- Checked layouts: 1440 x 900 (primary), 1280 x 800, 1920 x 1080 (content capped at 1480 px), 390 x 844
+  (every tab, 2026-12-24).
 
 Library guardrails (also in `CLAUDE.md`): never `use_container_width`; no `applymap`, `inplace=True`,
 chained assignment or `dtype == object`; never pass user edits through `model_copy(update=...)` (it skips
@@ -523,7 +528,7 @@ validation; use `model_validate`); Plotly title dicts, hex or 0-255 rgba colours
 | Source | Use | Fallback |
 | --- | --- | --- |
 | `data/sample_prices.csv` | default; offline; deterministic seed 42 synthetic series | regenerated automatically if missing |
-| Yahoo Finance via yfinance (no key) | live prices (`feed_mode` live), 1 year | any failure, empty frame (how HTTP 429 shows), missing ticker, short history or 10 s timeout -> bundled sample, header shows "Bundled data (live feed unavailable)" |
+| Yahoo Finance via yfinance (no key) | live prices (`feed_mode` live), 1 year | a failed ticker is retried once alone (cocoa falls back to its listed contract); if one still fails, only that commodity uses sample prices and the header and inventory table say so; a full failure shows one sentence with a retry button and is cached for 60 s at most |
 | Uploaded CSV | columns Date, GC=F, HG=F, LBR=F, CC=F, KC=F, SB=F in exchange quote units | rejected file -> bundled sample with message; under 20 returns -> reference vols |
 | Yahoo FX `EURUSD=X`, `GBPUSD=X`, `CHFUSD=X` | reporting currency | bundled closes from 2026-11-20: EUR 1.096972, GBP 1.308644, CHF 1.184694 USD per unit |
 | Yahoo history for four crisis windows | Replays tab | without internet the tab shows a notice; the rest of the app is unaffected |
@@ -536,7 +541,7 @@ the house is illustrative.
 
 ## 10. Testing
 
-Run `.venv/bin/python -m pytest`. 317 tests, no warnings (counts below are for the files listed; the architecture
+Run `.venv/bin/python -m pytest`. 363 tests, no warnings (counts below are for the files listed; the architecture
 test is parametrized over every `core/*.py`):
 
 | File | Tests | Guards |
@@ -580,7 +585,7 @@ stress, sweep, tiers, grid, Monte Carlo samples, replay, certificate) and confir
    methodology expander, headless config, error details limited to type, bounded requirements, README brief.
 5. **Moved from a temporary workspace** to a permanent local project folder; `.venv` rebuilt; git initialised; pushed to GitHub; deployed to Streamlit Cloud (Python 3.12, `app.py`, no secrets).
 6. **Coffee and sugar added** (owner's request). Required a recalibrated facility (140M / 133M / 5.5M / 6.0M)
-   so all four regimes still appear and +14% stays critical; Barry Callebaut raised to 28M so the concentration
+   so all four regimes still appear and +14% stays critical; the largest buyer raised to 28M so the concentration
    cap still binds. The original four-commodity book was pinned in tests as an engine regression.
 7. **Hedge-ratio optimizer, liquidity runway, real crisis replays** (owner picked all three). Crisis replays
    apply relative moves to today's book rather than historical levels; uncovered tickers held flat and
@@ -616,13 +621,11 @@ stress, sweep, tiers, grid, Monte Carlo samples, replay, certificate) and confir
 - **Crisis replays need internet**; CME physical lumber (`LBR=F`) has no Yahoo history before August 2022, so it
   is held flat in the 2020, 2021 and 2022 episodes. No proxy exists on Yahoo (`LB=F` and `LBS=F` are delisted).
 - **Reporting currency** converts outputs only; inputs and exports remain USD.
-- **Visual coverage:** CHF and GBP are unit-tested but were not viewed in the browser; mobile (390 px) was
-  checked for the Overview only; the report download click itself was not exercised in a browser (the same
-  report was generated in code and inspected).
+- **Visual coverage:** CHF and GBP are unit-tested but were not viewed in the browser.
 - **Report size** is about 5 MB because plotly.js is embedded for offline use.
 - **Streamlit-version-specific behaviour:** the inventory editor relies on Streamlit 1.67 keeping edits for
-  keyed fixed-row editors when data values change; `requirements.txt` allows `>=1.52,<2`, and older 1.5x
-  versions may reset edits.
+  keyed fixed-row editors when data values change; `requirements.txt` therefore requires
+  Streamlit 1.67 or newer.
 
 ---
 
@@ -633,10 +636,8 @@ stress, sweep, tiers, grid, Monte Carlo samples, replay, certificate) and confir
 
 Open items:
 1. Done 2026-11-23: README screenshot (`docs/dashboard.png`) and live link.
-2. Visual check of CHF and GBP modes at 1280 px and a real click of the report download. (All ten tabs were
-   checked at 375 px on 2026-11-23 with no horizontal overflow.)
-3. Consider raising the Streamlit floor in `requirements.txt` to the tested version (1.67) to lock in the
-   editor behaviour, or test on 1.52.
+2. Visual check of CHF and GBP modes at 1280 px (EUR was checked on 2026-12-24).
+3. Done 2026-12-24: Streamlit floor raised to 1.67 (keyed tabs with `on_change`, right-hand dialog, v2 components).
 
 4. Done 2026-11-23: `feature/advanced-liquidity-model` fast-forwarded into `main` and live at
    https://commodity-liquidity-workbench.streamlit.app (secret `WORKBENCH_DEFAULT_FEED = "live"`).
@@ -765,8 +766,7 @@ breach threshold, haircut versus advance rate), the worked example and limitatio
 - The adapter keeps day-0 eligible inventory equal to the legacy figure (same haircut parameters).
 - The case study fetches observed `TTF=F` data on a button press (no network on normal reruns or in tests) and
   never substitutes synthetic prices. Case study money is EUR and is not converted to the reporting currency.
-- Real company names in the illustrative receivables ledger receive only an illustrative rating bucket from the
-  investment-grade flag; the UI states this is not an assessment of the company.
+- Buyers are fictional and receive an illustrative rating bucket from the investment-grade flag.
 
 Reference figures (bundled sample, defaults unless stated; Treasury settings as listed in section 7.2):
 - Active scenario +14% over 5 days, 20 or 30 day horizon: first unfunded day 3 (2026-11-25, same as the
@@ -774,9 +774,9 @@ Reference figures (bundled sample, defaults unless stated; Treasury settings as 
   144,942,532 (equal to legacy).
 - Haircut sensitivity at +14%: static, dynamic, +5 points and weekly redetermination -2.61M (base above the
   commitment, so haircuts do not bind); +15 points -8.79M; +15 capped at +2 per redetermination -8.08M.
-- Monte Carlo, Gaussian, 500 paths, seed 31, 30 days: P(breach) 35.2% (sampling interval 31.1% to 39.5%),
-  LaR 95% 6.29M, ELS 7.69M, funding p95 1.71M. Breaches here come mostly from the one-day drawdown delay after
-  surplus cash is swept to the revolver.
+- Monte Carlo, Gaussian, 500 paths, seed 31, 30 days, staggered default book: out of liquidity 0.0%, cash timing gap
+  6.4%, LaR 95% 5.12M, ELS 6.52M, funding p95 0.21M. Before 2026-12-24 every default invoice was overdue and
+  collected on one day: P(breach) 35.2%, LaR 6.29M, ELS 7.69M, funding p95 1.71M.
 - Stochastic frontier (all commodities, 20 days, Student t, 300 paths): unhedged and fully hedged both breach
   often (falls versus rallies); funding need is lowest around 30% to 50% hedged, economic downside lowest at 100%.
 - Case study with observed 2022 TTF data (as fetched 2026-11-23; vendor revisions can move these): peak TTF
@@ -788,3 +788,24 @@ Performance (local, Python 3.12): app cold run 2.40 s before the upgrade, 3.19 s
 before, 0.94 s after. Deterministic 30-day run 0.02 s; Monte Carlo 500 x 30 days 0.04 s, 2,000 x 90 days 0.38 s;
 GARCH calibration (six assets) 0.36 s; frontier 11 ratios x 300 paths 0.44 s.
 
+---
+
+## 16. Product redesign (2026-12-24, branch `feature/professional-product`, not pushed)
+
+Owner's brief: make the workbench look and behave like a professional product. One commit per item:
+
+1. One headline (static buffer); daily figures in their own block; probabilities name horizon and start; each action is
+   checked against the static gap and the daily peak (`core/plan_check.py`).
+2. "Out of liquidity" and "cash timing gap" replace one breach share; the old measure stays in the engine.
+3. Sample prices are labelled synthetic; fictional buyers; a due date per invoice (14.7M of 83.0M overdue); whole contracts.
+4. Live feed: per-ticker retry, listed cocoa contract, sources per commodity, plain message with retry, tabs keep their place.
+5. Scenario bar and settings drawer; presets apply when picked.
+6. One-line summary on every tab except Overview; content starts within 350 px at 1440 x 900.
+7. Overview in three steps; comparison, collateral mix and risk drivers moved to their tabs.
+8. Motion, change chip, progress line, playable case study; only the open tab is drawn.
+9. Standard / Detailed names, one number style, readable headers.
+10. Two-button chart menu, "Show details" in wide tables, six text sizes, named zones.
+
+Slider response at 1440 px (medians, local, range by machine load): headline 630 to 800 ms before, 160 to 365 ms after; whole
+Overview 1,180 to 1,750 ms before, 180 to 385 ms after. Pinned figures are unchanged. The decision to keep synthetic prices and relabel them, instead of rebuilding
+the sample at market levels, was the default in the brief; rebuilding would move every pinned figure.

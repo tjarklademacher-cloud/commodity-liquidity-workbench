@@ -240,7 +240,7 @@ def scenario_bar() -> tuple[float, dict[str, float] | None, "st.delta_generator.
         c_slider, c_preset, c_each, c_pill = st.columns([3.1, 2.2, 1.35, 1.25], gap="medium",
                                                          vertical_alignment="center")
         with c_slider:
-            st.slider("Price shock, all commodities (%)", -20, 20, step=1, key="parallel_shock", format="%+d%%",
+            st.slider("Price shock, all (%)", -20, 20, step=1, key="parallel_shock", format="%+d%%",
                       on_change=_on_parallel_move)
         with c_preset:
             st.selectbox("Scenario preset", PRESET_NAMES, index=None, key="preset_name", on_change=apply_preset,

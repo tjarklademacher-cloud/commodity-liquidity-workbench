@@ -28,6 +28,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python
 | `core/hedge_optimizer.py` | Hedge-ratio frontier against the 41-point sweep |
 | `core/crisis_replay.py` | Real crisis episodes from Yahoo Finance applied to today's book |
 | `core/contingency.py` | Contingency funding plan: reverse stress, triggers, sized remedial actions |
+| `core/plan_check.py` | Tests each remedial action against the daily engine (static gap and daily peak are separate checks) |
 | `core/advanced_schemas.py` | Advanced model inputs/results: MarginProfile, MarginSettings, BasisAssumption, ScenarioSpec, CashflowSettings |
 | `core/margin_engine.py` | Whole contracts, VM, per-contract IM, illustrative default margin settings |
 | `core/basis_risk.py` | Physical vs futures prices, economic P&L identity, basis presets |
@@ -55,7 +56,12 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python
 | `core/hedge_frontier.py` | Stochastic multi-objective hedge frontier |
 | `core/case_study_2022.py` | Observed TTF 2022 prices through a hypothetical gas merchant |
 | `ui/treasury_views.py`, `ui/treasury_charts.py` | Daily cash, Credit, Case study 2022 tabs, Overview projection, frontier panel |
-| `app.py` | Entry point: branded 4-section sidebar, slim header, verdict with liquidity runway, methodology expander, 5 sections with sub-tabs |
+| `ui/controls.py` | Facility sidebar, scenario bar, settings drawer (`st.dialog`), market loading and feed notices, presets, reset |
+| `ui/state.py` | Editor state: pending edits, commits when a tab closes, `keep_widget_values` for widgets that are not drawn |
+| `ui/view_model.py` | `View`: every figure of a run as a lazy `cached_property`; only what an open tab asks for is computed |
+| `ui/views.py` | One function per tab; Monte Carlo, day-by-day, daily, credit and case study parts are fragments |
+| `ui/motion.py` | `st.components.v2` parts: counting headline, playable 2022 case study |
+| `app.py` | Entry point: sidebar, header, scenario bar, 5 keyed sections with keyed sub-tabs; draws the open tab only |
 
 ## Zero-leakage boundary (enforced by `tests/test_architecture_and_app.py`)
 
@@ -66,7 +72,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python
 
 ## Ground truth (seed=42 sample); tests assert these to $0.01M
 
-- Default six-commodity book (`tests/test_default_book.py`): BB $144.94M (Barry capped, $2.06M cutback),
+- Default six-commodity book (`tests/test_default_book.py`): BB $144.94M (Example Chocolate AG capped, $2.06M cutback),
   +14% NLB -$1.79M critical, -20% cure $6.83M, breakevens +12.09% / -12.72%, sweep 13/12/8/8.
 - Advanced model (default settings, +14%, trigger rule on): buffer -$2.61M, reconciliation step "Per-contract
   initial margin model" -0.82M, ledger first unfunded day 3. Advanced sweep breakevens +11.21% / -12.72%,
@@ -79,13 +85,20 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python
 
 **Streamlit (>= 1.52)**
 - Never use `use_container_width`; always `width="stretch"` / `width="content"`.
-- `st.plotly_chart(fig, width="stretch", theme=None, config=PLOTLY_CONFIG, key=...)`.
+- `st.plotly_chart(fig, width="stretch", theme=None, config=plotly_config(), key=...)`.
 - Editors: canonical frames in `st.session_state["inventory_df"]` / `["receivables_df"]`; keys
   `inv_editor_{nonce}` / `ar_editor_{nonce}`. Never write the edited frame back mid-run. Bump
-  `editor_nonce` only in the Reset and Apply Preset callbacks (preset first commits current edits).
+  `editor_nonce` only in Reset, the preset and configuration callbacks, and `commit_closed_editors`; all but Reset commit
+  pending edits first.
 - Inventory editor is keyed + `num_rows="fixed"`, so Streamlit uses signature identity: calculated
   columns may change value each run without dropping edits.
 - Widgets get state via `key` + pre-seeded `st.session_state`; do not also pass `value=`.
+- Tabs: `st.tabs(key=..., on_change="rerun")` and `if tab.open:`. A closed tab draws nothing, so its editor and widgets
+  vanish: `commit_edits_of_closed_tabs()` folds edits into the frames and `keep_widget_values` keeps widget state.
+  New widgets outside the sidebar and scenario bar need an entry in a `*_DEFAULTS` dict. Tests open a tab with
+  `tests/ui_helpers.open_tab`.
+- Buttons in the settings drawer use `on_click=_request`; never set widget state from inside the dialog. A fragment calls
+  `set_display_currency(v.currency)` first, and buttons that switch tabs stay outside fragments.
 - No `persist_state="page"`. In `AppTest`, never `.set_value()` on `data_editor`; set
   `at.session_state[f"inv_editor_{nonce}"]` edit dicts and `run()`.
 
@@ -112,9 +125,10 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python
   history length and positivity; any failure falls back to `data/sample_prices.csv`.
 - Live loads cached in `app.py` with `@st.cache_data(ttl=900, show_spinner=False)`.
 
-- Model mode: `model_mode` "legacy" (default) or "advanced". Legacy outputs must not change. Advanced editors
-  `margin_editor_{nonce}` / `basis_editor_{nonce}` are always rendered (collapsed expanders) so edits survive
-  mode switches; callbacks that bump the nonce call `commit_pending_edits` first. Reset clears all advanced state.
+- Model mode: `model_mode` "legacy" (default) or "advanced". Legacy outputs must not change. The UI calls the
+  modes Standard and Detailed; keys and saved files keep the old names. Editors `margin_editor_{nonce}` (Stress sweep)
+  and `basis_editor_{nonce}` (Hedging) are drawn in both modes; callbacks that bump the nonce call
+  `commit_pending_edits` first. Reset clears all advanced state.
 - Funding cost, carry and dilution (`FacilityTerms.revolver_interest_rate`, `inventory_carry_rate`,
   `carry_horizon_days`, `ar_dilution_reserve_pct`) default to 0 so every pinned figure is unchanged; the
   carry outflow is in `run_stress_scenario`, `evaluate_shock_matrix` and `run_advanced_scenario` alike.
@@ -127,6 +141,14 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python
 - UI copy and docs: plain, factual, sentence case, no em-dashes or emojis.
 - Money shown in the UI goes through `fmt_millions`/`money_divisor()`/`localize_figure` (reporting currency);
   the model, inputs and certificate exports stay in USD. Margin line (`margin_line_limit`) defaults to 0.
+- Numbers go through `fmt_number` and its wrappers: true minus sign (U+2212), sign before the currency, no sign on a
+  rounded zero, "n/a" for missing. Tables go through `show_table` with `Col`; columns that do not fit at 1440 px go in
+  `details`. In charts write `%{y:$,.2f}` and `tickformat=MONEY_TICKS`, never a literal "$" before a value.
+- Text sizes: `FONT_SIZES` (12, 14, 17, 20, 26) plus `FONT_DISPLAY`; at least 12 px in charts. Durations: `MOTION`;
+  every animation must stop under `prefers-reduced-motion: reduce`. Cards that open nothing do not lift on hover.
+- One headline: the static stress buffer. Daily-engine figures appear in their own block with the reason they differ.
+  Every probability label names horizon and starting point. "Liquidity-at-Risk" is only the deterioration measure.
+- Sample prices are always labelled "Synthetic sample prices", without a date. Buyers in the default book are fictional.
 - Visual changes go through `ui/theme.py` tokens; risk colours (`STATUS`) only for states the model defines.
   Chart titles live in the surrounding `panel()` heading, not inside the Plotly figure.
 

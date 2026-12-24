@@ -133,7 +133,7 @@ def horizontal_bridge(
     fig.update_yaxes(autorange="reversed", showgrid=False, ticks="", automargin=True,
                      tickfont=dict(size=FONT_SIZES["small"], color=COLORS["text_secondary"]))
     fig.update_xaxes(showgrid=True, gridcolor=COLORS["grid"], showline=False, zeroline=True,
-                     zerolinecolor=COLORS["border"], zerolinewidth=1, tickformat=axis_format, nticks=5)
+                     zerolinecolor=COLORS["border"], zerolinewidth=1, tickformat=axis_format, nticks=3)
     return fig
 
 
@@ -302,14 +302,16 @@ def _regime_segments(sweep_result: StressSweepResult) -> list[tuple[float, float
 
 
 def _add_regime_bands(fig: go.Figure, sweep_result: StressSweepResult, row: int | None = None) -> None:
-    for x0, x1, regime in _regime_segments(sweep_result):
+    for i, (x0, x1, regime) in enumerate(_regime_segments(sweep_result)):
         kwargs = dict(row=row, col=1) if row else {}
         fig.add_vrect(x0=x0, x1=x1, fillcolor=STATUS[regime_status(regime)][1], line_width=0, layer="below",
                       **kwargs)
         if x1 - x0 >= 5:  # a narrower zone has no room for its name; the hover still gives it
             status = regime_status(regime)
-            fig.add_annotation(x=(x0 + x1) / 2, xref="x", y=1.0, yref="y domain", text=f"<b>{ZONE_LABELS[regime]}</b>",
-                               showarrow=False, yanchor="top", yshift=-4, name="zone",
+            # The first zone starts at the axis: its name runs from there, so it never covers the tick labels.
+            fig.add_annotation(x=(x0 + x1) / 2 if i else x0, xref="x", xanchor="center" if i else "left",
+                               y=1.0, yref="y domain", text=f"<b>{ZONE_LABELS[regime]}</b>",
+                               showarrow=False, yanchor="top", yshift=-4, xshift=6 if i == 1 else 0, name="zone",
                                font=dict(size=FONT_SIZES["small"], color=STATUS[status][0], family=FONT_SANS))
 
 
@@ -318,7 +320,7 @@ def _zone_headroom(fig: go.Figure, df: pd.DataFrame, **where) -> None:
     y = df["net_liquidity_buffer"] / money_divisor()
     lo, hi = min(float(y.min()), 0.0), max(float(y.max()), 0.0)
     span = max(hi - lo, 1.0)
-    fig.update_yaxes(range=[lo - 0.1 * span, hi + 0.26 * span], **where)
+    fig.update_yaxes(range=[lo - 0.2 * span, hi + 0.26 * span], **where)
 
 
 def _buffer_trace(df: pd.DataFrame) -> go.Scatter:
@@ -549,7 +551,7 @@ def build_shock_heatmap(grid: ShockGridResult, active_point: tuple[float, float]
     apply_institutional_layout(fig, height=600, yaxis_title=f"{metals} shock (%)",
                                xaxis_title=f"{softs} shock (%)")
     fig.update_layout(hovermode="closest", showlegend=False, margin=dict(t=12, l=64))
-    fig.update_xaxes(ticksuffix="%", nticks=10, showline=False, ticks="")
+    fig.update_xaxes(ticksuffix="%", showline=False, ticks="")
     fig.update_yaxes(ticksuffix="%", nticks=10, showgrid=False)
     return fig
 
@@ -603,7 +605,8 @@ def build_correlation_heatmap(mc: MonteCarloResult, specs: Mapping[str, Commodit
     apply_institutional_layout(fig, height=320)
     fig.update_layout(hovermode="closest", margin=dict(l=64, r=8, t=8, b=32))
     fig.update_yaxes(autorange="reversed", showgrid=False)
-    fig.update_xaxes(showline=False, ticks="")
+    fig.update_xaxes(showline=False, ticks="", autotickangles=[0, 45])
+    fig.layout.xaxis.tickangle = None   # let Plotly turn the names where they would touch
     return fig
 
 
@@ -613,7 +616,7 @@ def build_replay_chart(replay: HistoricalReplayResult, terms: FacilityTerms) -> 
     fig = make_subplots(
         rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.08, row_heights=[0.42, 0.29, 0.29],
         subplot_titles=(
-            "Borrowing base vs. limit and drawn balance (USD M)",
+            "Borrowing base and limits (USD M)",
             "Daily variation margin (USD M, + = inflow)",
             "5-day stressed liquidity buffer (USD M)",
         ),
@@ -712,7 +715,7 @@ def build_hedge_frontier_chart(res: HedgeFrontierResult) -> go.Figure:
         subplot_title.xanchor = "left"
     fig.update_layout(hovermode="x unified", margin=dict(t=28, b=48),
                       legend=dict(y=1.06, yanchor="bottom", x=1.0, xanchor="right"))
-    fig.update_xaxes(ticksuffix="%", range=[-2.5, 102.5], nticks=11)
+    fig.update_xaxes(ticksuffix="%", range=[-2.5, 102.5])
     fig.update_xaxes(title=dict(text="Hedge ratio (futures as % of physical quantity)",
                                 font=dict(size=FONT_SIZES["small"], color=COLORS["muted"])), row=2, col=1)
     fig.update_yaxes(tickformat=MONEY_TICKS)
@@ -927,7 +930,6 @@ def build_ledger_chart(df: pd.DataFrame, terms: FacilityTerms) -> go.Figure:
         subplot_title.xanchor = "left"
     fig.update_layout(barmode="relative", hovermode="x unified", margin=dict(t=28, b=110),
                       legend=dict(orientation="h", y=-0.09, yanchor="top", x=0.0, xanchor="left"))
-    fig.update_xaxes(nticks=22)
     fig.update_xaxes(title=dict(text="Business day", font=dict(size=FONT_SIZES["small"], color=COLORS["muted"])), row=3, col=1)
     fig.update_yaxes(tickformat=MONEY_TICKS)
     return fig

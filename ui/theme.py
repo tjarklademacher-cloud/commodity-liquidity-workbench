@@ -30,6 +30,7 @@ COLORS: dict[str, str] = {
     "text_secondary": "#424245",
     "muted": "#6E6E73",
     "accent": "#0071E3",
+    "accent_text": "#0060C2",  # small blue text on grey surfaces: 4.5 to 1 or better
     "accent_hover": "#5AA2F0",
     "accent_soft": "#E8F1FC",
     "neutral_fill": "#D2D2D7",
@@ -249,6 +250,7 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 [data-testid="stApp"] input, [data-testid="stApp"] textarea {{ font-family: {FONT_SANS}; }}
 [data-testid="stApp"] h1, [data-testid="stApp"] h2, [data-testid="stApp"] h3 {{ letter-spacing: -0.02em; }}
 @media (max-width: 900px) {{ .block-container {{ padding-left: 1rem; padding-right: 1rem; }} }}
+.nowrap {{ white-space: nowrap; }}
 .num, .kpi .value {{ font-variant-numeric: tabular-nums; }}
 /* Native labels and captions sit on the same size scale as the custom HTML. */
 [data-testid="stWidgetLabel"] p, [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p,
@@ -371,7 +373,7 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 [data-testid="stExpander"] details:hover {{ box-shadow: {sh["raised"]}; }}
 [data-testid="stExpander"] summary {{ font-size: {f["body"]}px; font-weight: 500; color: {c["text_secondary"]};
   padding-top: 12px; padding-bottom: 12px; transition: color {m["hover"]}ms {EASE}; }}
-[data-testid="stExpander"] summary:hover {{ color: {c["accent"]}; }}
+[data-testid="stExpander"] summary:hover {{ color: {c["accent_text"]}; }}
 [data-testid="stSidebar"] [data-testid="stExpander"] details {{ box-shadow: none; background: {c["neutral_light"]}; }}
 
 /* Buttons: pill shaped, a subtle lift on hover and a press-in on click. */
@@ -396,6 +398,14 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 [data-testid="stDownloadButton"] button:active, [data-testid="stFormSubmitButton"] button:active {{
   transform: scale(0.97); box-shadow: none;
 }}
+
+/* Keyboard focus: one clear ring on everything that can be operated. */
+[data-testid="stApp"] button:focus-visible, [data-testid="stApp"] a:focus-visible, [role="dialog"] button:focus-visible,
+[data-testid="stSlider"] [data-focus-visible], [data-testid="stApp"] label[data-focus-visible] {{
+  outline: 2px solid {c["accent"]} !important; outline-offset: 2px; border-radius: 999px; }}
+[data-testid="stSliderThumbValue"], [data-testid="stBaseButton-segmented_controlActive"],
+[data-testid="stButtonGroup"] [aria-checked="true"], [data-testid="stButtonGroup"] [data-selected="true"] {{
+  color: {c["accent_text"]} !important; }}
 
 /* Inputs: rounded fields with the macOS blue focus ring. */
 [data-baseweb="input"], [data-baseweb="select"] > div, [data-baseweb="textarea"], [data-testid="stNumberInputContainer"] {{
@@ -595,7 +605,7 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 .provenance {{ font-size: {f["small"]}px; color: {c["muted"]}; margin: 0 0 6px 0; line-height: 1.5; }}
 .author {{ font-size: {f["small"]}px; color: {c["text_secondary"]}; line-height: 1.5; }}
 .author .name {{ font-weight: 600; color: {c["text"]}; font-size: {f["body"]}px; }}
-.author a {{ color: {c["accent"]}; text-decoration: none; transition: opacity {m["hover"]}ms {EASE}; }}
+.author a {{ color: {c["accent_text"]}; text-decoration: none; transition: opacity {m["hover"]}ms {EASE}; }}
 .author a:hover {{ opacity: 0.7; }}
 
 /* Reduced motion: no transition, no smooth scrolling, no lift anywhere. */

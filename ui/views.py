@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from core.market_calibration import percentile_interval
-from core.data_feed import file_stamp, is_synthetic
+from core.data_feed import SOURCE_SAMPLE, file_stamp, is_synthetic
 from core.schemas import COMMODITY_SPECS, REQUIRED_TICKERS, ContingencyPlan
 from core.crisis_replay import CRISIS_EPISODES
 from core.hedge_optimizer import ALL_COMMODITIES
@@ -371,7 +371,8 @@ def view_inventory(v: View) -> None:
     section_head("Physical inventory and hedge book",
                  "Edit physical and hedged quantities. Calculated columns and every other view update on edit.")
     inventory_editor(st.session_state["inventory_df"], v.market.snapshot, st.session_state.editor_nonce,
-                     price_sources=v.market.ticker_sources)
+                     price_sources=v.market.ticker_sources,
+                     default_source=SOURCE_SAMPLE if is_synthetic(v.market) else "Uploaded file")
     col_hc, col_vol = st.columns([1.15, 1], gap="medium")
     with col_hc:
         chart(build_haircut_decomposition_chart(v.bb.inventory_items), "chart_haircuts",

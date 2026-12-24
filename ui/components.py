@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import html
+import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import pandas as pd
@@ -37,6 +38,7 @@ from ui.theme import (
     STATUS,
     display_currency,
     FONT_SIZES,
+    MINUS,
     fmt_millions,
     fmt_number,
     fmt_pct,
@@ -133,7 +135,9 @@ def render_footer(meta: Sequence[tuple[str, str]]) -> None:
 def _kpi_html(card: dict[str, Any]) -> str:
     status = card.get("status")
     badge = _status_badge(card["status_text"], status, "status") if status and card.get("status_text") else ""
-    context = f'<div class="context">{card["context"]}</div>' if card.get("context") else ""
+    # An amount never breaks between its sign and its currency.
+    text = re.sub(rf"([{MINUS}+][^\s\d]+[\d.,]+M?)", r'<span class="nowrap">\1</span>', card.get("context") or "")
+    context = f'<div class="context">{text}</div>' if text else ""
     return (
         f'<div class="kpi"><div class="kpi-top"><span class="eyebrow">{html.escape(card["label"])}</span>'
         f'{badge}</div><div class="value">{html.escape(card["value"])}</div>{context}</div>'
@@ -253,6 +257,7 @@ class Col:
     label: str
     kind: str = ""
     unit: bool = True
+    width: str | None = None
 
     @property
     def header(self) -> str:
@@ -272,7 +277,7 @@ def show_table(df: pd.DataFrame, cols: Sequence[Col], *, details: Sequence[Col] 
     if details and st.toggle("Show details", key=f"details_{key}"):
         cols = [*cols, *details]
     if not units:
-        cols = [Col(c.field, c.label, c.kind, unit=False) for c in cols]
+        cols = [replace(c, unit=False) for c in cols]
     view = pd.DataFrame({c.header: df[c.field].to_numpy() for c in cols})
     for c in cols:
         if c.kind:
@@ -282,7 +287,8 @@ def show_table(df: pd.DataFrame, cols: Sequence[Col], *, details: Sequence[Col] 
     styled = view.style.format({c.header: _CELL_FORMATS[c.kind] for c in cols if c.kind}, na_rep="n/a")
     if strong_rows:
         styled = styled.apply(lambda r: ["font-weight: 600" if r.name in strong_rows else ""] * len(r), axis=1)
-    st.dataframe(styled, width="stretch", height=height, hide_index=True, placeholder="n/a")
+    st.dataframe(styled, width="stretch", height=height, hide_index=True, placeholder="n/a",
+                 column_config={c.header: st.column_config.Column(width=c.width) for c in cols if c.width})
 
 
 def step_head(number: int, question: str, answer: str = "") -> None:
@@ -545,12 +551,14 @@ def inventory_editor(
     nonce: int,
     specs: Mapping[str, CommoditySpec] = COMMODITY_SPECS,
     price_sources: Mapping[str, str] | None = None,
+    default_source: str = "",
 ) -> None:
     """Fixed-row inventory editor. Values are read back through `parse_inventory`."""
     key = f"inv_editor_{nonce}"
     pending = apply_edits(baseline_df, st.session_state.get(key) or {})
     calc = _inventory_calc_columns(pending, snapshot, specs)
-    calc["Price Source"] = [(price_sources or {}).get(t, "Active price source") for t in baseline_df["Ticker"]]
+    calc["Price Source"] = [(price_sources or {}).get(t, default_source) for t in baseline_df["Ticker"]]
+    calc[["GMV", "Eligible"]] = calc[["GMV", "Eligible"]].round(0)   # whole dollars; the model keeps the exact values
     display_df = pd.concat([baseline_df, calc], axis=1)
     st.data_editor(
         display_df,
@@ -566,8 +574,8 @@ def inventory_editor(
             "30d Vol": st.column_config.NumberColumn("30d vol", format="%.2f%%"),
             "Hedge %": st.column_config.NumberColumn("Hedge ratio", format="%.1f%%"),
             "Adv Rate": st.column_config.NumberColumn("Advance rate", format="%.3f%%"),
-            "GMV": st.column_config.NumberColumn("Market value (USD)", format="dollar"),
-            "Eligible": st.column_config.NumberColumn("Eligible (USD)", format="dollar"),
+            "GMV": st.column_config.NumberColumn("Market value (USD)", format="localized"),
+            "Eligible": st.column_config.NumberColumn("Eligible (USD)", format="localized"),
             "Price Source": st.column_config.TextColumn("Price source"),
             "Contracts": st.column_config.NumberColumn(
                 "Contracts", format="%d", help=contract_rounding_text(pending, specs)),
@@ -611,6 +619,7 @@ def receivables_editor(baseline_df: pd.DataFrame, nonce: int) -> None:
         width="stretch",
         num_rows="dynamic",
         hide_index=True,
+        placeholder="",
         column_config={
             "Buyer Name": st.column_config.TextColumn("Buyer", required=True),
             "Commodity": st.column_config.TextColumn("Commodity", required=True),

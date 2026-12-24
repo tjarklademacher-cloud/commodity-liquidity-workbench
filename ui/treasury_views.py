@@ -509,7 +509,7 @@ def render_mo_frontier(inputs, margin: MarginSettings, prices_df: pd.DataFrame, 
                         config=plotly_config(), key="chart_mo_frontier")
         show_table(df.assign(label=df["label"].str.capitalize(), pareto=["Yes" if p else "No" for p in df["pareto"]],
                              feasible=["Yes" if p else "No" for p in df["feasible"]]), [
-            Col("hedge_ratio", "Hedge ratio", "ratio"), Col("label", "Choice"),
+            Col("hedge_ratio", "Hedge ratio", "ratio"), Col("label", "Choice", width="medium"),
             Col("economic_downside", "5% quantile loss", "money"), Col("funding_p95", "Funding need p95", "money"),
             Col("prob_breach", "Paths short of cash", "share"), Col("pareto", "Efficient"),
             Col("feasible", "Within limit")], details=[
@@ -518,7 +518,7 @@ def render_mo_frontier(inputs, margin: MarginSettings, prices_df: pd.DataFrame, 
             Col("lar", "Liquidity-at-Risk", "money"),
             Col("peak_utilization_mean", "Mean peak utilization", "share"),
             Col("opening_im", "Opening initial margin", "money"),
-            Col("transaction_cost", "Transaction cost", "money")], key="hf_frontier")
+            Col("transaction_cost", "Transaction cost", "money")], key="hf_frontier", height="content")
         provenance_note("Economically conservative: smallest 5% quantile loss among feasible ratios. Liquidity "
                         "conservative: smallest 95th percentile funding need. Balanced: smallest larger-of-two "
                         "scaled objectives (a minimax rule). These labels depend on the horizon, return model, "

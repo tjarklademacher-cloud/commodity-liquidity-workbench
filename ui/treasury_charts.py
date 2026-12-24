@@ -152,7 +152,7 @@ def build_sensitivity_bars(df: pd.DataFrame) -> go.Figure:
     fig.add_vline(x=0, line=dict(color=COLORS["reference"], width=1))
     apply_institutional_layout(fig, height=max(260, 60 + 44 * len(y)), xaxis_title="Minimum liquidity (USD M)")
     fig.update_layout(showlegend=False, hovermode="closest", margin=dict(l=8, r=VALUE_COLUMN_PX - 16, t=12))
-    fig.update_xaxes(showgrid=True, gridcolor=COLORS["grid"], showline=False, nticks=5)
+    fig.update_xaxes(showgrid=True, gridcolor=COLORS["grid"], showline=False)
     fig.update_yaxes(autorange="reversed", automargin=True, showgrid=False, ticks="",
                      tickfont=dict(size=FONT_SIZES["small"], color=COLORS["text_secondary"]))
     _bridge_range(fig, x)
@@ -185,7 +185,9 @@ def build_pareto_frontier_chart(df: pd.DataFrame) -> go.Figure:
         fig.add_trace(go.Scatter(
             x=_usd(sub["economic_downside"]), y=_usd(sub["funding_p95"]), mode="markers+text", name=name,
             marker=dict(color=color, size=10, symbol=symbol, line=dict(width=1.5, color=color)),
-            text=[f"{r:.0%}" for r in sub["hedge_ratio"]], textposition="top center",
+            text=[f"{r:.0%}" for r in sub["hedge_ratio"]],
+            # Neighbouring ratios sit close together: labels alternate above and below.
+            textposition=[("top center", "bottom center")[round(r * 10) % 2] for r in sub["hedge_ratio"]],
             customdata=sub[["hedge_ratio", "prob_breach", "label"]].to_numpy(),
             hovertemplate=("Hedge %{customdata[0]:.0%}<br>Economic downside %{x:,.2f} USD M<br>Funding p95 "
                            "%{y:,.2f} USD M<br>Short of cash %{customdata[1]:.1%}<br>%{customdata[2]}<extra></extra>")))
