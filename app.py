@@ -427,14 +427,15 @@ def sidebar_reset() -> None:
 
 def panel(key: str):
     """White analytical surface (styled via the stable st-key-panel_* class)."""
-    return st.container(key=f"panel_{key}")
+    return st.container(key=f"panel_{key}", height="stretch")
 
 
 def chart(fig, key: str, title: str = "", subtitle: str = "") -> None:
     with panel(key):
         if title:
             section_head(title, subtitle)
-        st.plotly_chart(localize_figure(fig), width="stretch", theme=None, config=PLOTLY_CONFIG, key=key)
+        st.plotly_chart(localize_figure(fig), width="stretch", height="stretch", theme=None, config=PLOTLY_CONFIG,
+                        key=key)
 
 
 def _money_column(label: str) -> st.column_config.NumberColumn:
@@ -470,11 +471,18 @@ def main() -> None:
     ss = st.session_state
 
     header = st.container()
-    (tab_overview, tab_cert, tab_inv, tab_ar, tab_stress, tab_heat, tab_mc, tab_treasury, tab_credit, tab_hedge,
-     tab_plan, tab_replay, tab_case) = st.tabs(
-        ["Overview", "Borrowing base", "Inventory", "Receivables", "Stress sweep", "Scenario heatmap",
-         "Monte Carlo LaR", "Treasury", "Credit", "Hedging", "Funding plan", "Replays", "Case study 2022"]
-    )
+    # Five sections; each one with several views has its own row of sub-tabs.
+    tab_overview, sec_collateral, sec_stress, sec_treasury, sec_plan = st.tabs(
+        ["Overview", "Collateral", "Stress", "Treasury", "Plan"])
+    with sec_collateral:
+        tab_cert, tab_inv, tab_ar = st.tabs(["Borrowing base", "Inventory", "Receivables"])
+    with sec_stress:
+        tab_stress, tab_heat, tab_mc, tab_replay, tab_case = st.tabs(
+            ["Stress sweep", "Scenario heatmap", "Monte Carlo LaR", "Replays", "Case study 2022"])
+    with sec_treasury:
+        tab_treasury, tab_credit = st.tabs(["Daily cash", "Credit"])
+    with sec_plan:
+        tab_plan, tab_hedge = st.tabs(["Funding plan", "Hedging"])
     nonce = ss.editor_nonce
 
     with tab_inv:
@@ -630,7 +638,6 @@ def main() -> None:
             ],
             market_data_status(market),
         )
-        render_intro()
         baseline_text = (f"No-shock baseline {fmt_signed_millions(comparison[0].metrics['net_liquidity_buffer'])}."
                          if comparison else "")
         if advanced:
@@ -657,16 +664,33 @@ def main() -> None:
                            f"P(critical squeeze) {fmt_pct(mc.prob_critical, 1)}",
                 "status": "breach" if mc.p05_net_buffer < 0 else None, "status_text": "Below zero",
             }
+        shocked = adv if advanced else stress
+        sources = [
+            ("Cash", terms.unrestricted_cash),
+            ("Revolver headroom", shocked.shocked_headroom),
+            ("Margin received", adv.vm_receivable if advanced else stress.vm_inflow),
+            ("Initial margin released", adv.im_released if advanced else 0.0),
+            ("Margin line", line_draw),
+        ]
+        uses = [
+            ("Variation margin", vm_part),
+            ("Initial margin", im_part),
+            ("Borrowing base cure", shocked.bb_deficiency_cure),
+            ("Interest and carry", shocked.funding_carry_outflow),
+        ]
         render_verdict(
             {
-                "label": "Net liquidity buffer under active stress",
+                "label": f"Net liquidity buffer · {scenario}",
                 "value": fmt_signed_millions(active_nlb),
                 "status": status, "status_text": regime_label(active_regime),
                 "context": f"{active_explanation} {baseline_text}",
             },
+            sources, uses,
+        )
+        render_kpi_row(
             [
                 {
-                    "label": "Revolver headroom",
+                    "label": "Headroom before shock",
                     "value": fmt_millions(bb.available_headroom),
                     "context": f"Base {fmt_millions(bb.final_borrowing_base)}, limit "
                                f"{fmt_millions(terms.facility_limit)}, drawn {fmt_millions(terms.drawn_revolver)}. "
@@ -689,6 +713,7 @@ def main() -> None:
                 last_card,
             ],
         )
+        render_intro()
         methodology_expander()
 
     with tab_overview:
@@ -700,7 +725,7 @@ def main() -> None:
                           "cf": cf_settings, "cfmc": cfmc, "calibration": calibration, "margin": settings.margin}
                          if advanced else None),
         }
-        col_note, col_btn = st.columns([3, 1], gap="medium")
+        col_note, col_btn = st.columns([2.6, 1], gap="medium", vertical_alignment="center")
         with col_note:
             provenance_note("Download a self-contained HTML report of this view for a credit or risk committee: "
                             "verdict, scenario comparison, borrowing base, stress sweep, liquidity-at-risk, runway and "
@@ -708,55 +733,51 @@ def main() -> None:
                                               if advanced else "."))
         with col_btn:
             st.download_button(
-                "Credit committee report (HTML)", data=lambda: build_report_html(*report_args, **report_kwargs),
+                "Committee report", data=lambda: build_report_html(*report_args, **report_kwargs),
                 file_name=f"liquidity_report_{market.as_of_date.replace('-', '')}_{ccy_code}.html",
                 mime="text/html", width="stretch", key="dl_report", type="primary",
             )
-        col_main, col_side = st.columns([2.1, 1], gap="medium")
-        with col_main:
-            chart(build_buffer_profile_chart(view_sweep, None if is_custom else parallel_shock), "chart_profile",
-                  "Net liquidity buffer across parallel price shocks",
-                  "Same percentage shock to every commodity. Shading: green healthy, amber margin trap or BB "
-                  "deficiency, red critical squeeze." + engine_note)
-        with col_side:
-            with panel("briefing"):
-                section_head("Treasury briefing", "Derived from the current inputs.")
-                findings = [(status, f"<b>{regime_label(active_regime)}</b> at {scenario.lower()}"
-                                     f"{' (advanced model)' if advanced else ''}: {active_explanation}")]
-                findings.append(("neutral", "Parallel squeeze breakeven <b>"
-                                 + (fmt_pct(be_up) if be_up is not None else "none to +20%")
-                                 + "</b>, deficiency breakeven <b>"
-                                 + (fmt_pct(be_down) if be_down is not None else "none to -20%") + "</b>."))
-                cap_point = next(
-                    (p for p in view_sweep.points if p.shock_pct > 0 and p.shocked_bb >= terms.facility_limit), None
-                )
-                if cap_point is not None:
-                    findings.append(("neutral", f"Headroom <b>caps out at {cap_point.shock_pct:+.0%}</b>. Above it "
-                                                "the base exceeds the facility limit, so rallies add margin calls "
-                                                "but no new availability."))
-                if bb.capped_buyer_names:
-                    tier_gain = tiers[-1].final_borrowing_base - bb.final_borrowing_base
-                    findings.append(("neutral", f"<b>{len(bb.capped_buyer_names)} buyer(s) capped</b>, "
-                                                f"{fmt_millions(bb.concentration_cutback_dollars)} cut back. The "
-                                                f"{tiers[-1].cap_pct:.1%} tier would add {fmt_millions(tier_gain)}."))
-                findings.append(("breach" if view_grid.squeeze_share > 0 else "neutral",
-                                 f"<b>{fmt_pct(view_grid.squeeze_share, 0)}</b> of mixed metals/softs grid scenarios "
-                                 f"end in a critical squeeze. Worst: metals {view_grid.worst_metals_shock:+.0%}, "
-                                 f"softs {view_grid.worst_softs_shock:+.0%} "
-                                 f"({fmt_signed_millions(view_grid.worst_net_buffer)})."))
-                fix = next((a for a in plan.actions if a.feasible), None)
-                if plan.shortfall > 0 and fix is not None:
-                    findings.append(("caution", f"Smallest single fix for {plan.target_label.lower()}: "
-                                                f"<b>{fix.label.lower()}</b>, {fmt_millions(fix.required_usd)} "
-                                                "(see Funding plan)."))
-                findings.append(("breach" if runway.prob_breach_within_horizon > 0 else "neutral",
-                                 f"<b>{fmt_pct(runway.prob_breach_within_horizon, 1)}</b> of {runway.n_paths:,} "
-                                 f"simulated paths run out of liquidity within {runway.horizon_days} trading days."))
-                if replay is not None:
-                    findings.append(("caution" if replay.deficiency_days else "neutral",
-                                     f"Replay: base below drawn on <b>{replay.deficiency_days} of {replay.n_days} "
-                                     f"days</b>. Worst 5-day margin call {fmt_millions(replay.max_5d_vm_outflow)}."))
-                render_briefing(findings)
+        chart(build_buffer_profile_chart(view_sweep, None if is_custom else parallel_shock), "chart_profile",
+              "Net liquidity buffer across parallel price shocks",
+              "Same percentage shock to every commodity. Shading: green healthy, amber margin trap or BB "
+              "deficiency, red critical squeeze." + engine_note)
+        with panel("briefing"):
+            section_head("Treasury briefing", "Derived from the current inputs.")
+            findings: list[tuple[str, str]] = []
+            findings.append(("neutral", "Parallel squeeze breakeven <b>"
+                             + (fmt_pct(be_up) if be_up is not None else "none to +20%")
+                             + "</b>, deficiency breakeven <b>"
+                             + (fmt_pct(be_down) if be_down is not None else "none to -20%") + "</b>."))
+            cap_point = next(
+                (p for p in view_sweep.points if p.shock_pct > 0 and p.shocked_bb >= terms.facility_limit), None
+            )
+            if cap_point is not None:
+                findings.append(("neutral", f"Headroom <b>caps out at {cap_point.shock_pct:+.0%}</b>. Above it "
+                                            "the base exceeds the facility limit, so rallies add margin calls "
+                                            "but no new availability."))
+            if bb.capped_buyer_names:
+                tier_gain = tiers[-1].final_borrowing_base - bb.final_borrowing_base
+                findings.append(("neutral", f"<b>{len(bb.capped_buyer_names)} buyer(s) capped</b>, "
+                                            f"{fmt_millions(bb.concentration_cutback_dollars)} cut back. The "
+                                            f"{tiers[-1].cap_pct:.1%} tier would add {fmt_millions(tier_gain)}."))
+            findings.append(("breach" if view_grid.squeeze_share > 0 else "neutral",
+                             f"<b>{fmt_pct(view_grid.squeeze_share, 0)}</b> of mixed metals/softs grid scenarios "
+                             f"end in a critical squeeze. Worst: metals {view_grid.worst_metals_shock:+.0%}, "
+                             f"softs {view_grid.worst_softs_shock:+.0%} "
+                             f"({fmt_signed_millions(view_grid.worst_net_buffer)})."))
+            fix = next((a for a in plan.actions if a.feasible), None)
+            if plan.shortfall > 0 and fix is not None:
+                findings.append(("caution", f"Smallest single fix for {plan.target_label.lower()}: "
+                                            f"<b>{fix.label.lower()}</b>, {fmt_millions(fix.required_usd)} "
+                                            "(see Funding plan)."))
+            findings.append(("breach" if runway.prob_breach_within_horizon > 0 else "neutral",
+                             f"<b>{fmt_pct(runway.prob_breach_within_horizon, 1)}</b> of {runway.n_paths:,} "
+                             f"simulated paths run out of liquidity within {runway.horizon_days} trading days."))
+            if replay is not None:
+                findings.append(("caution" if replay.deficiency_days else "neutral",
+                                 f"Replay: base below drawn on <b>{replay.deficiency_days} of {replay.n_days} "
+                                 f"days</b>. Worst 5-day margin call {fmt_millions(replay.max_5d_vm_outflow)}."))
+            render_briefing(findings)
         render_overview_projection(positions, receivables, market.snapshot, terms, margin_settings,
                                    market.prices_df, inputs, stress.shocks_map)
         with panel("comparison"):

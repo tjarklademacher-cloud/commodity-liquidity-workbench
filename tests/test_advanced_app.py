@@ -22,8 +22,9 @@ from core.schemas import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-TABS = ["Overview", "Borrowing base", "Inventory", "Receivables", "Stress sweep", "Scenario heatmap",
-        "Monte Carlo LaR", "Treasury", "Credit", "Hedging", "Funding plan", "Replays", "Case study 2022"]
+TABS = ["Overview", "Collateral", "Borrowing base", "Inventory", "Receivables",
+        "Stress", "Stress sweep", "Scenario heatmap", "Monte Carlo LaR", "Replays", "Case study 2022",
+        "Treasury", "Daily cash", "Credit", "Plan", "Funding plan", "Hedging"]
 
 
 @pytest.fixture()

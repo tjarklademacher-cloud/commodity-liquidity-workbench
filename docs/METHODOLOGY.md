@@ -141,7 +141,7 @@ opening values. `max_increase_per_redetermination` caps how far the haircut may 
 formula. For the workbench book the parameters come from `CommoditySpec` (base, slope, reference vol, unhedged
 penalty, 10% floor, 65% cap), so day-0 eligible inventory equals the legacy figure.
 
-Haircut sensitivity (Treasury tab) runs the same market path under: static haircuts; dynamic (path volatility);
+Haircut sensitivity (Daily cash tab) runs the same market path under: static haircuts; dynamic (path volatility);
 lender tightening +5 and +15 points; +15 points capped at +2 per redetermination; weekly redetermination.
 When the base already exceeds the commitment (as in the default book), haircut changes do not change
 availability until the base falls below the commitment.

@@ -70,7 +70,7 @@ Environment facts that matter:
 ## 3. Repository layout
 
 ```
-app.py                  1246 lines  Streamlit entry point: sidebar, header, verdict, 10 tabs (presentation only)
+app.py                  1246 lines  Streamlit entry point: sidebar, header, verdict, 5 sections with sub-tabs (presentation only)
 core/                    pure Python models; MUST NOT import streamlit or plotly (enforced by tests)
   __init__.py             lazy PEP 562 exports of the public API (avoids runpy double-import warning)
   schemas.py              Pydantic v2 models, LiquidityRegime, COMMODITY_SPECS, defaults, presets
@@ -359,16 +359,18 @@ covered before August 2022.
 
 ### 7.1 Layout
 
-- **Header** (`render_header`): title "Commodity Liquidity Workbench", subtitle "Lademacher Commodities
-  (illustrative book) · Borrowing base and Liquidity-at-Risk analytics"; right side shows data status, scenario,
-  cap tier, Monte Carlo paths and horizon, commodity count, price date, reporting currency (with rate, source
-  and date when not USD).
-- **Verdict row** (`render_verdict`): primary panel "Net liquidity buffer under active stress" with regime
-  badge, explanation and no-shock baseline; four secondary panels: revolver headroom, availability used,
-  LaR 95% at the chosen horizon, squeeze breakeven.
+- **Header** (`render_header`): one quiet line with the title "Commodity Liquidity Workbench" and "Lademacher
+  Commodities (illustrative book)", then data status, model, scenario, cap tier, Monte Carlo paths and horizon,
+  commodity count, price date and reporting currency (with rate, source and date when not USD).
+- **Verdict** (`render_verdict`): net liquidity buffer with regime badge, explanation and no-shock baseline,
+  beside the liquidity runway (`runway_html`): available cash above cash calls on one scale, the difference
+  drawn as a shortfall or surplus. A test checks that the bars reconcile to the printed buffer.
+- **Supporting metrics** (`render_kpi_row`): headroom before shock, margin cash need, margin financing, and
+  LaR 95% (first unfunded day in advanced mode).
 - **Methodology and use case** expander (collapsed) under the verdict.
-- **Tabs** (exact labels, asserted in tests): Overview, Borrowing base, Inventory, Receivables, Stress sweep,
-  Scenario heatmap, Monte Carlo LaR, Treasury, Credit, Hedging, Funding plan, Replays, Case study 2022.
+- **Sections and tabs** (exact labels, asserted in tests): Overview; Collateral (Borrowing base, Inventory,
+  Receivables); Stress (Stress sweep, Scenario heatmap, Monte Carlo LaR, Replays, Case study 2022); Treasury
+  (Daily cash, Credit); Plan (Funding plan, Hedging). Sections are the outer `st.tabs`, views the nested ones.
 
 | Tab | Content |
 | --- | --- |
@@ -382,7 +384,7 @@ covered before August 2022.
 | Hedging | Commodity selector; KPI row; hedge frontier chart (buffer in rally, crash and worst case; unprotected loss) |
 | Funding plan | Target selector (active / worst sweep point); KPI row; ranked remedial actions; early-warning triggers; single-commodity reverse stress table |
 | Replays | Selector: loaded price history or one of four real episodes; provenance note; KPI row; three-panel chart; daily table and CSV for loaded history |
-| Treasury | Settings expander; deterministic daily projection (KPIs, liquidity and facility chart, cash flow waterfall, haircut sensitivity, ledger with CSV); path Monte Carlo (KPIs with sampling intervals, fan, survival, funding and deterioration distributions, tail decomposition, JSON export); validation expander (off by default) |
+| Daily cash | Settings expander; deterministic daily projection (KPIs, liquidity and facility chart, cash flow waterfall, haircut sensitivity, ledger with CSV); path Monte Carlo (KPIs with sampling intervals, fan, survival, funding and deterioration distributions, tail decomposition, JSON export); validation expander (off by default) |
 | Credit | LGD and insurance sliders; exposure, ECL and concentration; deterministic credit stress table; scheduled vs simulated credit Monte Carlo |
 | Case study 2022 | Button loads observed TTF data; assumption inputs (EUR); KPIs; variant table and CSV; price and margin chart; cash by variant; ledger CSV |
 
@@ -487,7 +489,8 @@ Light institutional theme, set natively in `.streamlit/config.toml` and mirrored
   reference lines `#64748B` dashed.
 - Fonts: Inter (interface) and JetBrains Mono (numbers), loaded via theme font URLs with system fallbacks.
   Radius 14 px for panels and cards, 10 px base, 8 px buttons; 1 px borders with the soft `SHADOW["card"]`
-  (raised on hover). One navy gradient hero band (`.app-header`); pill tabs; the page itself stays light.
+  (raised on hover). One navy gradient surface, the verdict (`.verdict`, with the liquidity runway bars); a plain text
+  header; pill sections with underlined sub-tabs; the page itself stays light.
   No glows, emojis, keyframe animations or decorative icons.
 - Chart text never sits under a line: `polish_figure()` (called by `localize_figure`, or directly for
   figures that are not localized) adds a surface-coloured halo to annotations and outside labels, makes

@@ -14,13 +14,12 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from ui.charts import _bridge_range, horizontal_bridge
-from ui.theme import COLORS, FONT_MONO, STATUS, apply_institutional_layout, money_divisor, wrap_label
+from ui.charts import VALUE_COLUMN_PX, _bridge_range, horizontal_bridge
+from ui.theme import COLORS, FONT_MONO, MARK, SLATE, STATUS, apply_institutional_layout, money_divisor, wrap_label
 
-BREACH = STATUS["breach"][0]
-HEALTHY = STATUS["healthy"][0]
-CAUTION = STATUS["caution"][0]
-SERIES = ["#1B4965", "#64748B", "#9A3412", "#166534", "#6D4A3C", "#7C8DA6", "#0F172A"]
+BREACH, CAUTION, HEALTHY = MARK["breach"], MARK["caution"], MARK["healthy"]
+BREACH_TEXT = STATUS["breach"][0]
+SERIES = ["#0071E3", "#6E6E73", "#9A3412", "#166534", "#6D4A3C", "#7C8DA6", "#1D1D1F"]
 
 
 def _usd(values, divisor: float | None = None):
@@ -111,33 +110,35 @@ def build_survival_chart(survival: Sequence[float]) -> go.Figure:
 def build_distribution_chart(samples: Sequence[float], marker: float | None, xlabel: str,
                              marker_label: str) -> go.Figure:
     x = _usd(samples)
-    fig = go.Figure(go.Histogram(x=x, nbinsx=50, marker_color=COLORS["neutral_fill"],
+    fig = go.Figure(go.Histogram(x=x, nbinsx=50, marker_color=SLATE[1],
                                  hovertemplate="%{x:,.2f}: %{y} paths<extra></extra>"))
     if marker is not None:
         fig.add_vline(x=float(_usd([marker])[0]), line=dict(color=BREACH, dash="dash", width=1.5),
                       annotation_text=marker_label, annotation_position="top right",
-                      annotation_font=dict(size=11, color=BREACH))
+                      annotation_font=dict(size=11, color=BREACH_TEXT))
     apply_institutional_layout(fig, height=320, yaxis_title="Paths", xaxis_title=xlabel)
     fig.update_layout(showlegend=False, bargap=0.05, hovermode="closest", margin=dict(t=28))
     return fig
 
 
 def build_sensitivity_bars(df: pd.DataFrame) -> go.Figure:
-    y = df["assumption"].tolist()[::-1]
-    x = _usd(df["min_liquidity"]).tolist()[::-1]
-    colors = [BREACH if v < 0 else COLORS["accent"] for v in x]
-    fig = go.Figure(go.Bar(x=x, y=[wrap_label(v, 24) for v in y], orientation="h", marker_color=colors,
-                           text=[f"{v:,.2f}" for v in x], textposition="outside", cliponaxis=False,
-                           textfont=dict(color=COLORS["text"], size=11, family=FONT_MONO), customdata=y,
-                           hovertemplate="%{customdata}: %{x:,.2f} USD M<extra></extra>"))
+    """Minimum liquidity per assumption. Values sit in a right-hand column, clear of bars and axis labels."""
+    names = df["assumption"].tolist()
+    y = [wrap_label(v, 24) for v in names]
+    x = _usd(df["min_liquidity"]).tolist()
+    fig = go.Figure(go.Bar(x=x, y=y, orientation="h", marker_color=[BREACH if v < 0 else COLORS["accent"] for v in x],
+                           customdata=names, hovertemplate="%{customdata}: %{x:,.2f} USD M<extra></extra>"))
+    for label, v in zip(y, x):
+        fig.add_annotation(x=1.0, xref="paper", y=label, yref="y", xanchor="right", xshift=VALUE_COLUMN_PX - 20,
+                           showarrow=False, text=f"{v:,.2f}",
+                           font=dict(size=12, color=COLORS["text"], family=FONT_MONO))
     fig.add_vline(x=0, line=dict(color=COLORS["reference"], width=1))
-    lo, hi = min([*x, 0.0]), max([*x, 0.0])
-    span = max(hi - lo, 1e-6)
     apply_institutional_layout(fig, height=max(260, 60 + 44 * len(y)), xaxis_title="Minimum liquidity (USD M)")
-    fig.update_layout(showlegend=False, hovermode="closest", margin=dict(l=8, t=12))
-    fig.update_xaxes(range=[lo - span * (0.22 if lo < 0 else 0.0), hi + span * (0.22 if hi > 0 else 0.04)],
-                     showgrid=True, gridcolor=COLORS["grid"], showline=False)
-    fig.update_yaxes(automargin=True, showgrid=False, ticks="")
+    fig.update_layout(showlegend=False, hovermode="closest", margin=dict(l=8, r=VALUE_COLUMN_PX - 16, t=12))
+    fig.update_xaxes(showgrid=True, gridcolor=COLORS["grid"], showline=False, nticks=5)
+    fig.update_yaxes(autorange="reversed", automargin=True, showgrid=False, ticks="",
+                     tickfont=dict(size=12, color=COLORS["text_secondary"]))
+    _bridge_range(fig, x)
     return fig
 
 

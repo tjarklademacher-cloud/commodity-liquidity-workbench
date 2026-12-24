@@ -24,7 +24,7 @@ from core.schemas import (
     StressScenarioResult,
 )
 from core.stress_engine import build_bb_certificate_csv, build_bb_certificate_json
-from ui.theme import AUTHOR, COLORS, HOUSE_NAME, STATUS, fmt_millions, fmt_pct
+from ui.theme import AUTHOR, COLORS, HOUSE_NAME, RUNWAY_SOURCES, RUNWAY_USES, STATUS, fmt_millions, fmt_pct
 
 INVENTORY_EDITABLE = ["Physical Qty", "Hedged Qty"]
 INVENTORY_CALC = ["Spot", "30d Vol", "Hedge %", "Adv Rate", "GMV", "Eligible", "Contracts"]
@@ -84,46 +84,88 @@ def _status_badge(text: str, status: str, css_class: str = "badge") -> str:
 
 
 def render_header(meta: Sequence[tuple[str, str]], data_status: tuple[str, str]) -> None:
-    """Single-row application header: title and subtitle left, active model context right."""
+    """Slim application header: title left, active model context as quiet text right."""
     status_label, status = data_status
     dot_color = STATUS[status][0] if status != "neutral" else COLORS["accent"]
     items = [f'<span><span class="dot" style="background:{dot_color};"></span><b>{html.escape(status_label)}</b></span>']
     items += [f"<span>{html.escape(k)} <b>{html.escape(v)}</b></span>" for k, v in meta]
     st.markdown(
-        '<div class="app-header"><div><div class="eyebrow">Asset-based lending · Liquidity risk</div>'
-        '<div class="title">Commodity Liquidity Workbench</div>'
-        f'<div class="subtitle">{html.escape(HOUSE_NAME)} (illustrative book) · Borrowing base and '
-        'Liquidity-at-Risk analytics</div></div>'
+        '<div class="app-header"><div class="brand"><div class="title">Commodity Liquidity Workbench</div>'
+        f'<div class="subtitle">{html.escape(HOUSE_NAME)} (illustrative book)</div></div>'
         f'<div class="meta">{"".join(items)}</div></div>',
         unsafe_allow_html=True,
     )
 
 
-def _kpi_html(card: dict[str, Any], primary: bool = False) -> str:
+def _kpi_html(card: dict[str, Any]) -> str:
     status = card.get("status")
-    border = f' style="border-left-color:{STATUS[status][0]};"' if (primary and status) else ""
     badge = _status_badge(card["status_text"], status, "status") if status and card.get("status_text") else ""
     context = f'<div class="context">{card["context"]}</div>' if card.get("context") else ""
-    cls = "kpi primary" if primary else "kpi"
     return (
-        f'<div class="{cls}"{border}><div class="kpi-top"><span class="eyebrow">{html.escape(card["label"])}</span>'
+        f'<div class="kpi"><div class="kpi-top"><span class="eyebrow">{html.escape(card["label"])}</span>'
         f'{badge}</div><div class="value">{html.escape(card["value"])}</div>{context}</div>'
     )
 
 
-def render_verdict(primary: dict[str, Any], secondary: Sequence[dict[str, Any]]) -> None:
-    """Executive liquidity verdict: one emphasised metric followed by quieter supporting metrics.
+def _runway_track(label: str, total: float, segments: Sequence[tuple[str, float]], palette: Sequence[str],
+                  scale: float, gap: float = 0.0) -> str:
+    """One bar of the liquidity runway plus its key. Segment widths share `scale` with the other bar."""
+    shown = [(name, amount, palette[i % len(palette)]) for i, (name, amount) in enumerate(segments)]
+    bars = "".join(f'<span class="seg" style="width:{amount / scale * 100:.3f}%;background:{color};"></span>'
+                   for _, amount, color in shown)
+    keys = "".join(f'<span class="key"><i style="background:{color};"></i>{html.escape(name)} '
+                   f"<b>{fmt_millions(amount)}</b></span>" for name, amount, color in shown)
+    gap_html = ""
+    if gap:
+        kind, word = ("short", "Short") if gap < 0 else ("left", "Left")
+        gap_html = f'<span class="gap {kind}" style="width:{abs(gap) / scale * 100:.3f}%;"></span>'
+        keys += f'<span class="key"><i class="{kind}"></i>{word} <b>{fmt_millions(abs(gap))}</b></span>'
+    return (f'<div class="track"><div class="track-head"><span>{html.escape(label)}</span>'
+            f'<b>{fmt_millions(total)}</b></div><div class="bar">{bars}{gap_html}</div>'
+            f'<div class="keys">{keys}</div></div>')
 
-    Card keys: label, value, optional context (trusted HTML built by the app), status (healthy, caution,
-    breach, neutral) and status_text.
+
+def runway_html(sources: Sequence[tuple[str, float]], uses: Sequence[tuple[str, float]]) -> str:
+    """Liquidity runway: available cash above, cash calls below, on one scale. The difference is the buffer.
+
+    Amounts are USD; zero items are left out. The gap is drawn on the shorter bar: a shortfall on the
+    available bar, a surplus on the calls bar.
     """
-    body = _kpi_html(primary, primary=True) + "".join(_kpi_html(c) for c in secondary)
-    st.markdown(f'<div class="verdict">{body}</div>', unsafe_allow_html=True)
+    src = [(n, v) for n, v in sources if v > 0]
+    use = [(n, v) for n, v in uses if v > 0]
+    total_src, total_use = sum(v for _, v in src), sum(v for _, v in use)
+    scale = max(total_src, total_use)
+    if scale <= 0:
+        return ""
+    gap = total_src - total_use
+    return ('<div class="runway">'
+            + _runway_track("Available", total_src, src, RUNWAY_SOURCES, scale, min(gap, 0.0))
+            + _runway_track("Cash calls", total_use, use, RUNWAY_USES, scale, max(gap, 0.0))
+            + "</div>")
+
+
+def render_verdict(primary: dict[str, Any], sources: Sequence[tuple[str, float]],
+                   uses: Sequence[tuple[str, float]]) -> None:
+    """Liquidity verdict: the headline buffer, its state and reason, and the runway that produces it.
+
+    `primary` keys: label, value, context (trusted HTML built by the app), status and status_text.
+    """
+    color, bg = STATUS[primary["status"]]
+    st.markdown(
+        '<div class="verdict"><div class="headline">'
+        f'<div class="eyebrow">{html.escape(primary["label"])}</div>'
+        f'<div class="value">{html.escape(primary["value"])}</div>'
+        f'<span class="status" style="color:{color};background:{bg};">{html.escape(primary["status_text"])}</span>'
+        f'<div class="context">{primary["context"]}</div></div>{runway_html(sources, uses)}</div>',
+        unsafe_allow_html=True,
+    )
 
 
 def render_kpi_row(cards: Sequence[dict[str, Any]]) -> None:
-    """Compact equal-weight metric row used inside analytical tabs."""
-    st.markdown(f'<div class="kpi-row">{"".join(_kpi_html(c) for c in cards)}</div>', unsafe_allow_html=True)
+    """Equal-weight metric row. The n-class picks a layout in which every row is full at any width."""
+    body = "".join(_kpi_html(c) for c in cards)
+    st.markdown(f'<div class="kpi-wrap"><div class="kpi-row n{len(cards)}">{body}</div></div>',
+                unsafe_allow_html=True)
 
 
 def section_head(title: str, subtitle: str = "") -> None:
@@ -141,24 +183,17 @@ def _dismiss_intro() -> None:
 
 
 def render_intro() -> None:
-    """First-visit guide: what the page answers and three things to try. Hidden for the session once dismissed."""
+    """First-visit guide in one compact strip. Hidden for the session once dismissed."""
     if st.session_state.get("intro_dismissed"):
         return
     with st.container(key="panel_intro"):
-        col_text, col_btn = st.columns([5, 1], gap="medium", vertical_alignment="top")
+        col_text, col_btn = st.columns([6, 1], gap="medium", vertical_alignment="center")
         with col_text:
             section_head(
                 "Start here",
-                "Can a fully hedged commodity merchant still run out of cash? This page answers that for an "
-                "illustrative book of metals, lumber and softs financed by an asset-based loan.",
-            )
-            st.markdown(
-                "1. Read the **net liquidity buffer** below: the cash left after margin calls and any borrowing "
-                "base paydown at the active price shock.\n"
-                "2. Move **Parallel price shock** in the sidebar (on a phone, open it with the double arrow at "
-                "the top left) and watch the verdict change.\n"
-                "3. Open **Stress sweep** to see the price moves where the book runs short, or **Funding plan** "
-                "for the actions that close the gap."
+                "Can a fully hedged commodity merchant still run out of cash? The bars above show the answer for "
+                "an illustrative book. Move the parallel price shock in the sidebar to test it, open Stress for the "
+                "moves where the book runs short, or Plan for the actions that close the gap.",
             )
         with col_btn:
             st.button("Got it", key="intro_dismiss_btn", on_click=_dismiss_intro, width="stretch")
@@ -285,13 +320,16 @@ def render_trigger_list(triggers: Sequence[Any], label_fn: Any, status_fn: Any) 
 
 
 def render_briefing(items: Sequence[tuple[str, str]]) -> None:
-    """List of (status, trusted_html) findings; the marker colour repeats a state already named in the text."""
+    """Findings as a grid that fills its rows, so the panel can run the full page width.
+
+    Items are (status, trusted_html); the marker colour repeats a state already named in the text.
+    """
     rows = "".join(
         f'<div class="briefing-item"><span class="marker" style="background:{STATUS[status][0]};"></span>'
         f"<span>{text}</span></div>"
         for status, text in items
     )
-    st.markdown(f"<div>{rows}</div>", unsafe_allow_html=True)
+    st.markdown(f'<div class="briefing">{rows}</div>', unsafe_allow_html=True)
 
 
 def render_audit_rows(rows: Sequence[tuple[str, str, bool]]) -> None:
@@ -456,9 +494,9 @@ def receivables_editor(baseline_df: pd.DataFrame, nonce: int) -> tuple[list[Rece
 def certificate_download_buttons(
     bb_result: BorrowingBaseResult, stress_result: StressScenarioResult, market: MarketLoadResult
 ) -> None:
-    col_csv, col_json = st.columns(2, gap="small")
+    # Stacked, not side by side: in this narrow column two buttons would truncate their labels.
     stamp = market.as_of_date.replace("-", "")
-    with col_csv:
+    with st.container(gap="small"):
         st.download_button(
             "Certificate CSV",
             data=build_bb_certificate_csv(bb_result, stress_result, market, HOUSE_NAME),
@@ -468,7 +506,6 @@ def certificate_download_buttons(
             key="dl_cert_csv",
             help="Borrowing base certificate in USD, the model currency.",
         )
-    with col_json:
         st.download_button(
             "Certificate JSON",
             data=build_bb_certificate_json(bb_result, stress_result, market, HOUSE_NAME),

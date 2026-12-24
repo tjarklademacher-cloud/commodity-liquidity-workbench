@@ -114,6 +114,9 @@ def test_all_six_charts_serialize(market, baseline_bb, sweep, positions, receiva
     assert all(t.orientation == "h" for t in figures["receivables"].data if t.type == "bar")
     for trace in figures["haircuts"].data:
         assert trace.orientation == "h"
+    # A tick limit on a category axis silently drops names.
+    for name in ("waterfall", "receivables", "haircuts", "sources_uses"):
+        assert figures[name].layout.yaxis.nticks is None, name
     stacked = [sum(t.x[i] for t in figures["haircuts"].data) for i in range(4)]
     assert stacked == pytest.approx([100.0] * 4, abs=1e-9)
     sweep_fig = figures["sweep"]
@@ -156,6 +159,14 @@ def app() -> AppTest:
     return at
 
 
+# Five sections, each followed by its own views (depth first).
+TAB_LABELS = ["Overview",
+              "Collateral", "Borrowing base", "Inventory", "Receivables",
+              "Stress", "Stress sweep", "Scenario heatmap", "Monte Carlo LaR", "Replays", "Case study 2022",
+              "Treasury", "Daily cash", "Credit",
+              "Plan", "Funding plan", "Hedging"]
+
+
 def _banner_text(at: AppTest) -> str:
     return " ".join(m.value for m in at.markdown if 'class="verdict"' in m.value)
 
@@ -165,11 +176,8 @@ def test_app_initial_load_clean(app):
     assert len(app.error) == 0
     assert len(app.warning) == 0
     assert any(e.label == "Methodology and use case" for e in app.expander)
-    assert [t.label for t in app.tabs] == ["Overview", "Borrowing base", "Inventory", "Receivables", "Stress sweep",
-                                           "Scenario heatmap", "Monte Carlo LaR", "Treasury", "Credit", "Hedging",
-                                           "Funding plan", "Replays", "Case study 2022"]
+    assert [t.label for t in app.tabs] == TAB_LABELS
     assert "Bundled sample data" in " ".join(m.value for m in app.markdown)
-    assert len(app.tabs) == 13
     assert 'class="verdict"' in " ".join(m.value for m in app.markdown)
 
 
@@ -177,6 +185,39 @@ def test_app_default_is_critical_squeeze(app):
     assert app.session_state["active_regime"] == LiquidityRegime.CRITICAL_SQUEEZE
     assert "Critical squeeze" in _banner_text(app)
     assert "-$1.79M" in _banner_text(app)
+
+
+@pytest.mark.parametrize(("mode", "shock"), [("legacy", 14), ("legacy", -20), ("legacy", 0),
+                                             ("advanced", 14), ("advanced", -20)])
+def test_runway_bars_reconcile_to_the_headline_buffer(app, monkeypatch, mode, shock):
+    """The runway draws sources and uses; their difference must be the buffer printed beside them."""
+    import ui.components as components
+
+    seen = {}
+    original = components.runway_html
+
+    def spy(sources, uses):
+        seen["gap"] = sum(v for _, v in sources) - sum(v for _, v in uses)
+        return original(sources, uses)
+
+    monkeypatch.setattr(components, "runway_html", spy)
+    app.session_state["model_mode"] = mode
+    app.session_state["parallel_shock"] = shock
+    app.session_state["margin_line_m"] = 1.0
+    app.session_state["revolver_rate_pct"] = 6.0
+    app.run()
+    assert len(app.exception) == 0
+    sign = "-" if seen["gap"] < 0 else "+"
+    assert f'<div class="value">{sign}${abs(seen["gap"]) / 1e6:,.2f}M</div>' in _banner_text(app)
+
+
+def test_runway_html_marks_shortfall_and_surplus():
+    from ui.components import runway_html
+
+    short = runway_html([("Cash", 6e6)], [("Variation margin", 10e6), ("Initial margin", 0.0)])
+    assert "gap short" in short and "Short <b>$4.00M</b>" in short and "Initial margin" not in short
+    assert "gap left" in runway_html([("Cash", 6e6)], [])
+    assert runway_html([], []) == ""
 
 
 def test_app_zero_shock_is_healthy(app):

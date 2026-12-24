@@ -19,28 +19,33 @@ import streamlit as st
 from core.schemas import LiquidityRegime
 
 COLORS: dict[str, str] = {
-    "canvas": "#F4F6FA",
+    "canvas": "#F5F5F7",
     "surface": "#FFFFFF",
-    "sidebar": "#EEF2F7",
-    "border": "#E3E8EF",
-    "grid": "#EEF1F6",
-    "text": "#0F172A",
-    "text_secondary": "#475569",
-    "muted": "#5B6577",
-    "accent": "#1B4965",
-    "accent_hover": "#2C6E91",
-    "accent_soft": "#DCE7EF",
-    "neutral_fill": "#CBD5E1",
-    "neutral_light": "#E8ECF1",
-    "reference": "#64748B",
-    "hero_start": "#0B2A3F",
-    "hero_end": "#1B4965",
+    "sidebar": "#FBFBFD",
+    "border": "#E5E5EA",
+    "grid": "#EBEBEF",
+    "text": "#1D1D1F",
+    "text_secondary": "#424245",
+    "muted": "#6E6E73",
+    "accent": "#0071E3",
+    "accent_hover": "#5AA2F0",
+    "accent_soft": "#E8F1FC",
+    "neutral_fill": "#D2D2D7",
+    "neutral_light": "#EDEDF0",
+    "reference": "#6E6E73",
+    "hero_start": "#0A1426",
+    "hero_end": "#16325C",
 }
 
+# Soft, layered shadows in the style of macOS cards: a hairline contact shadow plus a wide, faint ambient one.
 SHADOW = {
-    "card": "0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.06)",
-    "raised": "0 4px 12px rgba(15, 23, 42, 0.08), 0 2px 4px rgba(15, 23, 42, 0.04)",
+    "card": "0 0 0 1px rgba(0, 0, 0, 0.03), 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 20px rgba(0, 0, 0, 0.04)",
+    "raised": "0 0 0 1px rgba(0, 0, 0, 0.03), 0 4px 10px rgba(0, 0, 0, 0.05), 0 18px 40px rgba(0, 0, 0, 0.08)",
+    "control": "0 1px 2px rgba(0, 0, 0, 0.10), 0 3px 8px rgba(0, 0, 0, 0.06)",
 }
+
+RADIUS = {"control": 12, "card": 20, "panel": 22, "hero": 28}
+EASE = "cubic-bezier(0.25, 0.8, 0.25, 1)"
 
 # Semantic risk states: (text colour, background colour). Use only where the model defines the state.
 STATUS: dict[str, tuple[str, str]] = {
@@ -49,6 +54,15 @@ STATUS: dict[str, tuple[str, str]] = {
     "breach": ("#991B1B", "#FEF2F2"),
     "neutral": ("#475569", "#F1F5F9"),
 }
+
+# Chart marks for the same states: softer than the text colours, which are too heavy for large bars and fills.
+MARK: dict[str, str] = {"healthy": "#3C9A68", "caution": "#D98A3A", "breach": "#D2564E"}
+# Quiet series colours shared by every chart, dark to light.
+SLATE = ("#8E9BB0", "#C5CEDB", "#E3E8EF")
+FAN_OUTER, FAN_INNER = "rgba(0, 113, 227, 0.10)", "rgba(0, 113, 227, 0.22)"
+# Segments of the liquidity runway on the dark verdict panel. Red and green stay reserved for the gap.
+RUNWAY_SOURCES = ("#8EC5FF", "#4B95E8", "#2F6DB5", "#5E86B8", "#B9D6F5")
+RUNWAY_USES = ("#F0D9B0", "#CDB384", "#A48F6B", "#857760")
 
 REGIME_STATUS: dict[LiquidityRegime, str] = {
     LiquidityRegime.HEALTHY: "healthy",
@@ -74,7 +88,7 @@ COMMODITY_COLORS: dict[str, str] = {
 }
 COMMODITY_DASH: dict[str, str] = {"GC=F": "solid", "HG=F": "dash", "LBR=F": "dot", "CC=F": "dashdot",
                                   "KC=F": "longdash", "SB=F": "longdashdot"}
-PORTFOLIO_COLOR = "#0F172A"
+PORTFOLIO_COLOR = "#1D1D1F"
 
 HOUSE_NAME = "Lademacher Commodities"
 AUTHOR = {
@@ -84,8 +98,9 @@ AUTHOR = {
     "repo": "https://github.com/tjarklademacher-cloud/commodity-liquidity-workbench",
 }
 
-FONT_SANS = "Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif"
-FONT_MONO = "JetBrains Mono, SFMono-Regular, Menlo, Consolas, monospace"
+FONT_SANS = ("-apple-system, BlinkMacSystemFont, SF Pro Text, SF Pro Display, Inter, Segoe UI, Helvetica Neue, "
+             "Helvetica, Arial, sans-serif")
+FONT_MONO = "SF Mono, SFMono-Regular, JetBrains Mono, Menlo, Consolas, monospace"
 
 SPACE = {"xs": 4, "s": 8, "m": 12, "l": 16, "xl": 24, "xxl": 32}
 
@@ -151,18 +166,21 @@ def apply_institutional_layout(
         font=dict(family=FONT_SANS, size=12, color=COLORS["text_secondary"]),
         margin=dict(l=56, r=16, t=top, b=44),
         hovermode="x unified",
-        hoverlabel=dict(bgcolor=COLORS["surface"], bordercolor=COLORS["neutral_fill"],
-                        font=dict(color=COLORS["text"], family=FONT_SANS, size=12)),
+        hoverlabel=dict(bgcolor=COLORS["text"], bordercolor=COLORS["text"], align="left",
+                        font=dict(color="#FFFFFF", family=FONT_SANS, size=12)),
         hoverdistance=24,
         legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="left", x=0.0,
                     bgcolor="rgba(0, 0, 0, 0)", font=dict(size=11, color=COLORS["text_secondary"]),
                     itemclick="toggleothers"),
-        bargap=0.28,
+        modebar=dict(bgcolor="rgba(0, 0, 0, 0)", color="#B4B4BB", activecolor=COLORS["accent"]),
+        bargap=0.32,
+        barcornerradius=4,
     )
+    # No default nticks: Plotly then spaces ticks by the available width, and category names are never dropped.
     # automargin lets Plotly grow a margin to fit tick labels and axis titles instead of clipping them.
     fig.update_xaxes(showgrid=False, zeroline=False, showline=True, linecolor=COLORS["border"], ticks="outside",
-                     tickcolor=COLORS["border"], ticklen=4, tickfont=dict(size=11, color=COLORS["muted"]),
-                     automargin=True, showspikes=False)
+                     tickcolor="rgba(0, 0, 0, 0)", ticklen=6, tickfont=dict(size=11, color=COLORS["muted"]),
+                     automargin=True, showspikes=False, tickangle=0)
     fig.update_yaxes(showgrid=True, gridcolor=COLORS["grid"], zeroline=False, showline=False,
                      tickfont=dict(size=11, color=COLORS["muted"]), automargin=True)
     if yaxis_title:
@@ -173,41 +191,91 @@ def apply_institutional_layout(
 
 
 def inject_custom_css() -> None:
-    """Minimal CSS for custom HTML elements and keyed panel containers. Widgets use the native theme."""
+    """CSS for custom HTML elements, keyed panel containers and a light, rounded finish on native widgets.
+
+    Colours, fonts and base radii come from the native theme (`.streamlit/config.toml`); this layer adds the
+    card surfaces, the segmented tab control, pill buttons, focus rings and hover depth.
+    """
     c = COLORS
     sh = SHADOW
+    r = RADIUS
     st.markdown(
         f"""
 <style>
-/* Page frame: narrower side padding so the 13 tabs fit without scrolling at common laptop widths. */
-.block-container {{ padding: 3rem 2rem 2.5rem 2rem; max-width: 1480px; }}
-html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01"; }}
+/* Page frame: narrower side padding so charts and tables get the room at common laptop widths. */
+.block-container {{ padding: 3rem 2rem 3rem 2rem; max-width: 1480px; }}
+html {{ scroll-behavior: smooth; }}
+html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility; }}
+[data-testid="stApp"], [data-testid="stApp"] p, [data-testid="stApp"] li, [data-testid="stApp"] label,
+[data-testid="stApp"] h1, [data-testid="stApp"] h2, [data-testid="stApp"] h3, [data-testid="stApp"] button,
+[data-testid="stApp"] input, [data-testid="stApp"] textarea {{ font-family: {FONT_SANS}; }}
+[data-testid="stApp"] h1, [data-testid="stApp"] h2, [data-testid="stApp"] h3 {{ letter-spacing: -0.02em; }}
 @media (max-width: 900px) {{ .block-container {{ padding-left: 1rem; padding-right: 1rem; }} }}
-.num, .kpi .value, .ledger-num {{ font-family: {FONT_MONO}; font-variant-numeric: tabular-nums; }}
+.num, .kpi .value {{ font-variant-numeric: tabular-nums; }}
 [data-testid="stDataFrame"] {{ font-variant-numeric: tabular-nums; }}
-[data-testid="stMain"] [data-testid="stHorizontalBlock"] {{ gap: 1rem; }}
+[data-testid="stMain"] [data-testid="stHorizontalBlock"] {{ gap: 1.1rem; }}
+::selection {{ background: {c["accent_soft"]}; }}
 
-/* Tabs: tighter spacing, and the tab bar stays in view while a long tab scrolls. */
+/* Top bar: frosted glass instead of a solid strip. */
+[data-testid="stHeader"] {{ background: rgba(245, 245, 247, 0.72); backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px); }}
+
+/* Sidebar: a quiet white column with a hairline edge, like a macOS source list. */
+[data-testid="stSidebar"] {{ border-right: 1px solid {c["border"]}; }}
+[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {{ padding-top: 1.5rem; }}
+
+/* Scrollbars: thin and rounded. */
+* {{ scrollbar-width: thin; scrollbar-color: rgba(0, 0, 0, 0.18) transparent; }}
+::-webkit-scrollbar {{ width: 10px; height: 10px; }}
+::-webkit-scrollbar-thumb {{ background: rgba(0, 0, 0, 0.16); border-radius: 999px; border: 3px solid transparent;
+  background-clip: content-box; }}
+::-webkit-scrollbar-thumb:hover {{ background-color: rgba(0, 0, 0, 0.28); }}
+
+/* Sections: a segmented control. A grey track holds the five sections; the active one is a raised white pill.
+   The bar stays in view while a long section scrolls. Views inside a section use a lighter underlined row. */
 [data-testid="stTabs"] [role="tablist"] {{
-  gap: 6px 4px; flex-wrap: wrap; position: sticky; top: 3.75rem; z-index: 20; padding: 6px 0;
-  background: rgba(244, 246, 250, 0.88); backdrop-filter: saturate(180%) blur(8px);
-  -webkit-backdrop-filter: saturate(180%) blur(8px);
+  gap: 2px; flex-wrap: wrap; position: sticky; top: 3.75rem; z-index: 20; width: fit-content; max-width: 100%;
+  padding: 4px; margin-bottom: 6px; border-radius: 22px; overflow: visible;
+  background: rgba(232, 232, 237, 0.97); backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.03);
+  border: none;
 }}
 [data-testid="stTabs"] [role="tab"] {{
-  border-radius: 999px; padding: 6px 12px; height: auto; white-space: nowrap; transition: background 140ms ease, color 140ms ease;
+  border-radius: 999px; padding: 7px 20px; height: auto; white-space: nowrap; background: transparent;
+  transition: background 200ms {EASE}, box-shadow 200ms {EASE}, transform 120ms {EASE};
 }}
-@media (max-width: 1400px) {{ [data-testid="stTabs"] [role="tab"] {{ padding: 5px 8px; }} }}
-[data-testid="stTabs"] [role="tab"]:hover {{ background: {c["accent_soft"]}; }}
-[data-testid="stTabs"] [role="tab"][aria-selected="true"] {{ background: {c["accent"]}; }}
-[data-testid="stTabs"] [role="tab"][aria-selected="true"] p {{ color: #FFFFFF; }}
-[data-testid="stTabs"] [data-baseweb="tab-highlight"], [data-testid="stTabs"] [data-baseweb="tab-border"] {{
-  display: none;
-}}
+[data-testid="stTabs"] [role="tab"] p {{ font-size: 14px; font-weight: 500; color: {c["text_secondary"]};
+  transition: color 200ms {EASE}; }}
+@media (max-width: 640px) {{ [data-testid="stTabs"] [role="tab"] {{ padding: 6px 8px; }}
+  [data-testid="stTabs"] [role="tablist"] {{ gap: 0; }}
+  [data-testid="stTabs"] [role="tab"] p {{ font-size: 13px; }} }}
+[data-testid="stTabs"] [role="tab"]:hover {{ background: rgba(255, 255, 255, 0.6); }}
+[data-testid="stTabs"] [role="tab"]:hover p {{ color: {c["text"]}; }}
+[data-testid="stTabs"] [role="tab"]:active {{ transform: scale(0.97); }}
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] {{ background: {c["surface"]}; box-shadow: {sh["control"]}; }}
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] p {{ color: {c["text"]}; font-weight: 600; }}
+[data-testid="stTabs"] [role="tab"]:focus-visible {{ outline: none; box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.35); }}
+[data-testid="stTabs"] [data-baseweb="tab-highlight"], [data-testid="stTabs"] [data-baseweb="tab-border"],
+[data-testid="stTabs"] .react-aria-SelectionIndicator {{ display: none; }}
+[data-testid="stTabs"] [role="tabpanel"] {{ padding-top: 14px; }}
+[data-testid="stTabs"] [data-testid="stTabs"] [role="tablist"] {{ position: static; z-index: auto; width: 100%; gap: 4px 22px;
+  padding: 0 4px; margin-bottom: 4px; border-radius: 0; background: none; backdrop-filter: none;
+  -webkit-backdrop-filter: none; box-shadow: inset 0 -1px 0 {c["border"]}; }}
+[data-testid="stTabs"] [data-testid="stTabs"] [role="tab"] {{ padding: 6px 0 10px 0; border-radius: 0;
+  background: none; box-shadow: none; }}
+[data-testid="stTabs"] [data-testid="stTabs"] [role="tab"] p {{ color: {c["muted"]}; }}
+[data-testid="stTabs"] [data-testid="stTabs"] [role="tab"]:hover p {{ color: {c["text"]}; }}
+[data-testid="stTabs"] [data-testid="stTabs"] [role="tab"][aria-selected="true"] {{
+  box-shadow: inset 0 -2px 0 {c["accent"]}; }}
+[data-testid="stTabs"] [data-testid="stTabs"] [role="tab"][aria-selected="true"] p {{ color: {c["text"]}; }}
+[data-testid="stTabs"] [data-testid="stTabs"] [role="tab"]:focus-visible {{ border-radius: 6px;
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.35); }}
 
-/* Panels: one white surface per analytical block. Panels side by side in a row share the row height. */
+/* Panels: one white card per analytical block. Panels side by side in a row share the row height. */
 [class*="st-key-panel_"] {{
-  background: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 14px; padding: 20px 22px;
-  box-shadow: {sh["card"]}; transition: box-shadow 160ms ease;
+  background: {c["surface"]}; border: none; border-radius: {r["panel"]}px; padding: 22px 24px;
+  box-shadow: {sh["card"]}; transition: box-shadow 260ms {EASE}, transform 260ms {EASE};
 }}
 [class*="st-key-panel_"]:hover {{ box-shadow: {sh["raised"]}; }}
 [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:last-child:has(> [class*="st-key-panel_"]) {{
@@ -217,112 +285,195 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; font-f
   height: 100%;
 }}
 [class*="st-key-panel_"] [data-testid="stPlotlyChart"] {{ margin-bottom: -6px; }}
+.st-key-panel_intro {{ padding: 14px 22px; }}
 
 /* Phones: the 17 x 17 heatmap has no room for cell values; colour, contour and hover carry them. */
 @media (max-width: 640px) {{ [class*="st-key-chart_heatmap"] .heatmap-label {{ display: none; }} }}
 
-[data-testid="stExpander"] details {{ border-radius: 12px; background: {c["surface"]}; box-shadow: {sh["card"]}; }}
-[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"],
-[data-testid="stDownloadButton"] button {{ transition: transform 120ms ease, box-shadow 120ms ease; }}
-[data-testid="stBaseButton-primary"]:hover, [data-testid="stDownloadButton"] button:hover {{
+/* Expanders: soft rounded cards with a gentle hover. */
+[data-testid="stExpander"] details {{ border: none; border-radius: {r["card"] - 4}px; background: {c["surface"]};
+  box-shadow: {sh["card"]}; transition: box-shadow 220ms {EASE}; overflow: hidden; }}
+[data-testid="stExpander"] details:hover {{ box-shadow: {sh["raised"]}; }}
+[data-testid="stExpander"] summary {{ font-size: 13px; font-weight: 500; color: {c["text_secondary"]};
+  padding-top: 12px; padding-bottom: 12px; transition: color 160ms {EASE}; }}
+[data-testid="stExpander"] summary:hover {{ color: {c["accent"]}; }}
+[data-testid="stSidebar"] [data-testid="stExpander"] details {{ box-shadow: none; background: {c["neutral_light"]}; }}
+
+/* Buttons: pill shaped, a subtle lift on hover and a press-in on click. */
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"], [data-testid="stDownloadButton"] button,
+[data-testid="stBaseButton-tertiary"], [data-testid="stFormSubmitButton"] button {{
+  border-radius: 999px; font-weight: 500; padding-left: 18px; padding-right: 18px;
+  transition: transform 160ms {EASE}, box-shadow 200ms {EASE}, background-color 200ms {EASE},
+    border-color 200ms {EASE}, filter 200ms {EASE};
+}}
+[data-testid="stBaseButton-primary"], [data-testid="stDownloadButton"] button[kind="primary"] {{
+  box-shadow: 0 1px 2px rgba(0, 113, 227, 0.25), 0 4px 12px rgba(0, 113, 227, 0.18);
+}}
+[data-testid="stBaseButton-secondary"], [data-testid="stDownloadButton"] button[kind="secondary"] {{
+  background: {c["surface"]}; border-color: {c["border"]}; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}}
+[data-testid="stBaseButton-primary"]:hover, [data-testid="stBaseButton-secondary"]:hover,
+[data-testid="stDownloadButton"] button:hover, [data-testid="stFormSubmitButton"] button:hover {{
   transform: translateY(-1px); box-shadow: {sh["raised"]};
 }}
-[data-testid="stExpander"] summary {{ font-size: 13px; color: {c["text_secondary"]}; }}
+[data-testid="stBaseButton-primary"]:hover {{ filter: brightness(1.06); }}
+[data-testid="stBaseButton-primary"]:active, [data-testid="stBaseButton-secondary"]:active,
+[data-testid="stDownloadButton"] button:active, [data-testid="stFormSubmitButton"] button:active {{
+  transform: scale(0.97); box-shadow: none;
+}}
 
-.app-header {{
-  position: relative; overflow: hidden; margin-bottom: 6px; padding: 26px 28px 22px 28px; border-radius: 16px;
-  background: linear-gradient(120deg, {c["hero_start"]} 0%, {c["hero_end"]} 62%, #2C6E91 100%);
-  box-shadow: {sh["raised"]};
+/* Inputs: rounded fields with the macOS blue focus ring. */
+[data-baseweb="input"], [data-baseweb="select"] > div, [data-baseweb="textarea"], [data-testid="stNumberInputContainer"] {{
+  border-radius: {r["control"]}px; transition: box-shadow 180ms {EASE}, border-color 180ms {EASE};
 }}
-.app-header::after {{
-  content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(600px 220px at 92% -20%, rgba(255, 255, 255, 0.14), transparent 70%),
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 0 / 100% 22px;
+[data-testid="stNumberInputContainer"]:focus-within, [data-baseweb="input"]:focus-within,
+[data-baseweb="select"] > div:focus-within, [data-baseweb="textarea"]:focus-within {{
+  box-shadow: 0 0 0 4px rgba(0, 113, 227, 0.16);
 }}
-.app-header .eyebrow {{ font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.62); margin-bottom: 6px; }}
-.app-header .title {{ font-size: 28px; font-weight: 650; color: #FFFFFF; line-height: 1.15;
-  letter-spacing: -0.02em; }}
-.app-header .subtitle {{ font-size: 13.5px; color: rgba(255, 255, 255, 0.78); margin-top: 6px; }}
-.app-header .meta {{ position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px;
-  font-size: 12px; color: rgba(255, 255, 255, 0.72); }}
-.app-header .meta > span {{ white-space: nowrap; padding: 4px 10px; border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.14); }}
-.app-header .meta span b {{ color: #FFFFFF; font-weight: 500; }}
-.app-header .dot {{ box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }}
+[data-testid="stNumberInputStepDown"], [data-testid="stNumberInputStepUp"] {{ border-radius: 999px;
+  transition: background-color 160ms {EASE}; }}
+
+/* Sliders: a larger white thumb with a soft shadow, like a system slider. */
+[data-testid="stSlider"] [role="slider"] {{ width: 20px; height: 20px; background: {c["surface"]};
+  border: 0.5px solid rgba(0, 0, 0, 0.06); box-shadow: {sh["control"]}; transition: transform 160ms {EASE}; }}
+[data-testid="stSlider"] [role="slider"]:hover {{ transform: scale(1.08); }}
+
+/* Radios and checkboxes get a hover tint so every option reads as clickable. */
+[data-testid="stRadio"] label, [data-testid="stCheckbox"] label {{ border-radius: 999px; transition: opacity 160ms {EASE}; }}
+[data-testid="stRadio"] label:hover, [data-testid="stCheckbox"] label:hover {{ opacity: 0.8; }}
+
+/* Tables, alerts and popovers share the rounded language. */
+[data-testid="stDataFrame"], [data-testid="stTable"] {{ border-radius: {r["control"] + 2}px; overflow: hidden; }}
+[data-testid="stAlert"] > div {{ border-radius: {r["control"] + 4}px; border: none; }}
+[data-baseweb="popover"] > div {{ border-radius: {r["control"] + 2}px; box-shadow: {sh["raised"]}; }}
+[data-testid="stTooltipContent"] {{ border-radius: 10px; }}
+
+/* Header: one quiet line. The verdict below is the only strong surface on the page. */
+.app-header {{ display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 28px;
+  padding: 0 4px; margin-bottom: 14px; }}
+.app-header .brand {{ display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }}
+.app-header .title {{ font-size: 20px; font-weight: 700; color: {c["text"]}; line-height: 1.3;
+  letter-spacing: -0.025em; }}
+.app-header .subtitle {{ font-size: 13px; color: {c["muted"]}; }}
+.app-header .meta {{ display: flex; flex-wrap: wrap; gap: 3px 16px; font-size: 12px; color: {c["muted"]}; }}
+.app-header .meta > span {{ white-space: nowrap; }}
+.app-header .meta span b {{ color: {c["text_secondary"]}; font-weight: 600; }}
 .dot {{ display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px;
   vertical-align: 1px; }}
 
-/* Verdict: the headline buffer gets a wide card; the four supporting metrics share the rest of the row.
-   Below 1320px the headline spans two rows beside a 2 x 2 grid, so no card is squeezed or left half empty. */
+/* Verdict: the headline buffer on the left, the runway that produces it on the right, one dark surface. */
 .verdict {{
-  display: grid; grid-template-columns: minmax(280px, 1.5fr) repeat(4, minmax(0, 1fr));
-  gap: 12px; margin: 4px 0 2px 0;
+  display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 1.45fr); gap: 28px 44px; align-items: center;
+  padding: 30px 34px; margin: 0 0 14px 0; border-radius: {r["hero"]}px; color: #FFFFFF;
+  background: radial-gradient(900px 340px at 100% 0%, rgba(90, 162, 240, 0.24), transparent 60%),
+    linear-gradient(135deg, {c["hero_start"]} 0%, {c["hero_end"]} 100%);
+  box-shadow: 0 10px 32px rgba(10, 20, 38, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
 }}
-@media (max-width: 1320px) {{
-  .verdict {{ grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr)); }}
-  .verdict .primary {{ grid-row: span 2; justify-content: center; }}
+.verdict .eyebrow {{ font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.72); line-height: 1.4; }}
+.verdict .value {{ font-size: clamp(42px, 5.2vw, 64px); font-weight: 700; letter-spacing: -0.045em; line-height: 1.08;
+  margin: 4px 0 10px 0; white-space: nowrap; }}
+.verdict .status {{ display: inline-block; font-size: 12px; font-weight: 600; padding: 4px 12px;
+  border-radius: 999px; }}
+.verdict .context {{ font-size: 13.5px; line-height: 1.5; color: rgba(255, 255, 255, 0.80); margin-top: 12px;
+  max-width: 52ch; }}
+.runway {{ display: flex; flex-direction: column; gap: 22px; min-width: 0; }}
+.runway .track-head {{ display: flex; justify-content: space-between; font-size: 13px;
+  color: rgba(255, 255, 255, 0.80); margin-bottom: 7px; }}
+.runway .track-head b {{ color: #FFFFFF; font-weight: 600; font-variant-numeric: tabular-nums; }}
+.runway .bar {{ display: flex; height: 34px; border-radius: 9px; overflow: hidden;
+  background: rgba(255, 255, 255, 0.07); }}
+.runway .seg {{ display: block; height: 100%; flex: none; box-shadow: inset -2px 0 0 {c["hero_start"]}; }}
+.runway .gap {{ display: block; flex: none; height: 100%; }}
+.runway .gap.short, .runway .key i.short {{ background: repeating-linear-gradient(135deg, #FF6961 0 5px, #C93F39 5px 10px); }}
+.runway .gap.left {{ background: rgba(82, 199, 134, 0.30); box-shadow: inset 0 0 0 1.5px #52C786;
+  border-radius: 0 9px 9px 0; }}
+.runway .key i.left {{ background: #52C786; }}
+.runway .keys {{ display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 8px; font-size: 12px;
+  color: rgba(255, 255, 255, 0.72); }}
+.runway .key {{ white-space: nowrap; }}
+.runway .key b {{ color: #FFFFFF; font-weight: 600; font-variant-numeric: tabular-nums; }}
+.runway .key i {{ display: inline-block; width: 8px; height: 8px; border-radius: 3px; margin-right: 5px; }}
+@media (max-width: 1100px) {{ .verdict {{ grid-template-columns: minmax(0, 1fr); padding: 26px 26px; }} }}
+@media (max-width: 480px) {{ .verdict {{ padding: 22px 18px; border-radius: 22px; }} }}
+
+/* Metric rows: the layout depends on the card count (n-class) and the row's own width, so no row ends with an
+   orphan card. A 12-column grid lets five cards split 2 + 3 and seven split 4 + 3. */
+.kpi-wrap {{ container-type: inline-size; margin: 8px 0 14px 0; }}
+.kpi-row {{ display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; }}
+.kpi-row > .kpi {{ grid-column: span 3; }}
+.kpi-row.n1 > .kpi {{ grid-column: span 12; }}
+.kpi-row.n2 > .kpi {{ grid-column: span 6; }}
+.kpi-row.n3 > .kpi, .kpi-row.n6 > .kpi, .kpi-row.n9 > .kpi, .kpi-row.n7 > .kpi:nth-child(n + 5) {{
+  grid-column: span 4; }}
+.kpi-row.n5 {{ grid-template-columns: repeat(5, minmax(0, 1fr)); }}
+.kpi-row.n5 > .kpi {{ grid-column: span 1; }}
+@container (max-width: 960px) {{
+  .kpi-row.n5 {{ grid-template-columns: repeat(6, minmax(0, 1fr)); }}
+  .kpi-row.n5 > .kpi {{ grid-column: span 2; }}
+  .kpi-row.n5 > .kpi:nth-child(-n + 2) {{ grid-column: span 3; }}
 }}
-@media (max-width: 760px) {{
-  .verdict {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-  .verdict .primary {{ grid-column: 1 / -1; grid-row: auto; }}
+@container (max-width: 680px) {{
+  .kpi-row > .kpi, .kpi-row.n6 > .kpi, .kpi-row.n7 > .kpi:nth-child(n + 5) {{ grid-column: span 6; }}
+  .kpi-row.n7 > .kpi:first-child, .kpi-row.n9 > .kpi:first-child {{ grid-column: 1 / -1; }}
 }}
-.kpi-row {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 12px;
-  margin-bottom: 4px; }}
-@media (max-width: 480px) {{ .verdict, .kpi-row {{ grid-template-columns: 1fr; }} }}
+@container (max-width: 480px) {{
+  .kpi-row, .kpi-row.n5 {{ grid-template-columns: minmax(0, 1fr); }}
+  .kpi-row[class] > .kpi:nth-child(n) {{ grid-column: 1; }}
+}}
 
 /* KPI cards are size containers: the number scales with the card, never with the window, so a figure never
    breaks mid-number or runs into the neighbouring card (a two-part value wraps only at its spaces). */
 .kpi {{
-  container-type: inline-size; display: flex; flex-direction: column;
-  background: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 14px; padding: 16px 18px;
-  min-width: 0; box-shadow: {sh["card"]}; transition: transform 160ms ease, box-shadow 160ms ease;
+  container-type: inline-size; position: relative; display: flex; flex-direction: column; overflow: hidden;
+  background: {c["surface"]}; border: none; border-radius: {r["card"]}px; padding: 18px 20px;
+  min-width: 0; box-shadow: {sh["card"]}; transition: transform 260ms {EASE}, box-shadow 260ms {EASE};
 }}
-.kpi:hover {{ transform: translateY(-2px); box-shadow: {sh["raised"]}; }}
-.kpi.primary {{ border-left-width: 4px; padding: 18px 22px;
-  background: linear-gradient(180deg, {c["surface"]} 0%, #FAFBFD 100%); }}
-.kpi .eyebrow {{ font-size: 11px; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase;
+.kpi:hover {{ transform: translateY(-3px); box-shadow: {sh["raised"]}; }}
+.kpi .eyebrow {{ font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
   color: {c["muted"]}; line-height: 1.35; min-width: 0; }}
-.kpi .value {{ font-size: clamp(16px, 12.5cqi, 24px); font-weight: 600; color: {c["text"]}; margin-top: 8px;
-  line-height: 1.2; overflow-wrap: normal; word-break: keep-all; letter-spacing: -0.01em; }}
-.kpi.primary .value {{ font-size: clamp(24px, 9cqi, 34px); }}
-.kpi .context {{ font-size: 12px; color: {c["text_secondary"]}; margin-top: 8px; line-height: 1.5; }}
+.kpi .value {{ font-size: clamp(17px, 13cqi, 26px); font-weight: 650; color: {c["text"]}; margin-top: 10px;
+  line-height: 1.15; overflow-wrap: normal; word-break: keep-all; letter-spacing: -0.025em; }}
+.kpi .context {{ font-size: 12.5px; color: {c["text_secondary"]}; margin-top: 10px; line-height: 1.5; }}
 .kpi .kpi-top {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start;
   gap: 4px 8px; }}
-.kpi .status {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 9px;
+.kpi .status {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 3px 10px;
   border-radius: 999px; white-space: nowrap; flex-shrink: 0; }}
 
-.section-head {{ margin: 0 0 2px 0; }}
-.section-head .title {{ font-size: 15.5px; font-weight: 600; color: {c["text"]}; line-height: 1.3;
-  letter-spacing: -0.01em; }}
-.section-head .sub {{ font-size: 12.5px; color: {c["muted"]}; margin-top: 3px; line-height: 1.5;
+.section-head {{ margin: 0 0 12px 0; }}
+.section-head .title {{ font-size: 17px; font-weight: 650; color: {c["text"]}; line-height: 1.3;
+  letter-spacing: -0.02em; }}
+.section-head .sub {{ font-size: 13px; color: {c["muted"]}; margin-top: 4px; line-height: 1.5;
   max-width: 980px; }}
 
 .side-section {{
   font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: {c["muted"]};
-  border-top: 1px solid {c["border"]}; padding-top: 14px; margin: 18px 0 4px 0;
+  border-top: 1px solid {c["border"]}; padding-top: 16px; margin: 20px 0 6px 0;
 }}
 .side-section.first {{ border-top: none; padding-top: 0; margin-top: 0; }}
 
-.briefing-item {{ display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid {c["grid"]};
+.briefing {{ display: flex; flex-wrap: wrap; gap: 4px 32px; }}
+.briefing .briefing-item, .briefing .briefing-item:first-child {{ flex: 1 1 290px; border-top: none;
+  padding: 10px 0; }}
+.briefing-item {{ display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid {c["grid"]};
   font-size: 13px; line-height: 1.5; color: {c["text"]}; }}
 .briefing-item:first-child {{ border-top: none; padding-top: 2px; }}
-.briefing-item .marker {{ width: 3px; border-radius: 2px; flex-shrink: 0; }}
+.briefing-item .marker {{ width: 4px; border-radius: 999px; flex-shrink: 0; }}
 .briefing-item b {{ font-weight: 600; }}
 
-.audit-row {{ display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 7px 0;
+.audit-row {{ display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 8px 0;
   border-top: 1px solid {c["grid"]}; font-size: 13px; }}
 .audit-row:first-child {{ border-top: none; padding-top: 2px; }}
 .audit-row .k {{ color: {c["text_secondary"]}; min-width: 0; }}
-.audit-row .v {{ color: {c["text"]}; text-align: right; font-family: {FONT_MONO}; white-space: nowrap;
+.audit-row .v {{ color: {c["text"]}; text-align: right; font-weight: 500; white-space: nowrap;
   font-variant-numeric: tabular-nums; }}
-.audit-row .v.text {{ font-family: {FONT_SANS}; white-space: normal; }}
-.badge {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
+.audit-row .v.text {{ font-weight: 400; white-space: normal; }}
+.badge {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
   font-family: {FONT_SANS}; white-space: nowrap; }}
-.provenance {{ font-size: 12.5px; color: {c["muted"]}; margin: 0 0 4px 0; line-height: 1.5; }}
+.provenance {{ font-size: 12.5px; color: {c["muted"]}; margin: 0 0 6px 0; line-height: 1.5; }}
 .author {{ font-size: 12px; color: {c["text_secondary"]}; line-height: 1.5; }}
 .author .name {{ font-weight: 600; color: {c["text"]}; font-size: 13px; }}
-.author a {{ color: {c["accent_hover"]}; text-decoration: none; }}
+.author a {{ color: {c["accent"]}; text-decoration: none; transition: opacity 160ms {EASE}; }}
+.author a:hover {{ opacity: 0.7; }}
 </style>
         """,
         unsafe_allow_html=True,

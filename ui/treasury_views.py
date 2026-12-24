@@ -202,7 +202,7 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
         {"label": "Peak revolver utilization", "value": fmt_pct(d["peak_utilization"], 1),
          "context": "drawn / permitted"},
     ])
-    with st.container(key="panel_tr_path"):
+    with st.container(key="panel_tr_path", height="stretch"):
         section_head("Liquidity trajectory and borrowing base", "Top: cash and available liquidity (cash + funding "
                      "in transit + undrawn committed availability); red bars are unfunded shortfalls. Bottom: "
                      "reported base, permitted utilization and drawn balance.")
@@ -210,17 +210,17 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
                         theme=None, config=PLOTLY_CONFIG, key="chart_tr_path")
     col_w, col_s = st.columns([1, 1], gap="medium")
     with col_w:
-        with st.container(key="panel_tr_waterfall"):
+        with st.container(key="panel_tr_waterfall", height="stretch"):
             section_head("Cash flow decomposition over the horizon",
                          "Operating, margin and financing flows from opening to closing unrestricted cash.")
-            st.plotly_chart(localize_figure(build_cash_flow_waterfall(f)), width="stretch", theme=None,
+            st.plotly_chart(localize_figure(build_cash_flow_waterfall(f)), width="stretch", height="stretch", theme=None,
                             config=PLOTLY_CONFIG, key="chart_tr_waterfall")
     with col_s:
-        with st.container(key="panel_tr_haircut"):
+        with st.container(key="panel_tr_haircut", height="stretch"):
             section_head("Haircut sensitivity", "Minimum available liquidity under alternative collateral "
                          "assumptions (illustrative lender behaviour), same market path.")
             hs = cached_haircut_sensitivity(inputs, margin.model_dump_json(), ts.model_dump_json(), json.dumps(dict(shocks)))
-            st.plotly_chart(localize_figure(build_sensitivity_bars(hs)), width="stretch", theme=None,
+            st.plotly_chart(localize_figure(build_sensitivity_bars(hs)), width="stretch", height="stretch", theme=None,
                             config=PLOTLY_CONFIG, key="chart_tr_haircut")
     with st.expander("Haircut sensitivity table and assumptions"):
         tab = hs.assign(min_liquidity=hs["min_liquidity"] / money_divisor(),
@@ -272,30 +272,30 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
     days = list(range(mc.horizon_days + 1))
     col_f, col_s2 = st.columns([2.1, 1], gap="medium")
     with col_f:
-        with st.container(key="panel_tr_fan"):
+        with st.container(key="panel_tr_fan", height="stretch"):
             section_head("Available liquidity by day", "Percentiles across paths; each path carries its own state.")
             st.plotly_chart(localize_figure(build_liquidity_fan_chart(days, mc.liquidity_fan,
                                                                       "Available liquidity (USD M)")),
-                            width="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_tr_fan")
+                            width="stretch", height="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_tr_fan")
     with col_s2:
-        with st.container(key="panel_tr_surv"):
+        with st.container(key="panel_tr_surv", height="stretch"):
             section_head("Liquidity survival", "Share of paths with no breach by each day.")
-            st.plotly_chart(polish_figure(build_survival_chart(m.survival_curve)), width="stretch", theme=None, config=PLOTLY_CONFIG,
+            st.plotly_chart(polish_figure(build_survival_chart(m.survival_curve)), width="stretch", height="stretch", theme=None, config=PLOTLY_CONFIG,
                             key="chart_tr_surv")
     col_a, col_b = st.columns(2, gap="medium")
     with col_a:
-        with st.container(key="panel_tr_fund"):
+        with st.container(key="panel_tr_fund", height="stretch"):
             section_head("Peak funding requirement distribution", "Largest unfunded shortfall on each path.")
             st.plotly_chart(localize_figure(build_distribution_chart(mc.funding_samples, m.funding_p95,
                                                                      "Peak unfunded requirement (USD M)", "p95")),
-                            width="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_tr_fund")
+                            width="stretch", height="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_tr_fund")
     with col_b:
-        with st.container(key="panel_tr_det"):
+        with st.container(key="panel_tr_det", height="stretch"):
             section_head("Liquidity deterioration distribution",
                          "Baseline available liquidity minus the path minimum; LaR is the marked quantile.")
             st.plotly_chart(localize_figure(build_distribution_chart(mc.deterioration_samples, m.lar,
                                                                      "Deterioration (USD M)", "LaR")),
-                            width="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_tr_det")
+                            width="stretch", height="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_tr_det")
     if m.tail_decomposition:
         tail = pd.DataFrame([{"Driver (tail paths, at the path minimum)": k, f"Change ({money_unit()})": v / money_divisor()}
                              for k, v in m.tail_decomposition.items()])
@@ -400,7 +400,7 @@ def render_credit_tab(inputs, positions, receivables, snapshot, terms, margin, p
     ])
     col_t, col_c = st.columns([1.4, 1], gap="medium")
     with col_t:
-        with st.container(key="panel_cr_table"):
+        with st.container(key="panel_cr_table", height="stretch"):
             section_head("Counterparty exposure and expected credit loss",
                          "Rating bucket is an illustrative mapping from the ledger's investment-grade flag "
                          "(BBB / BB); it is not an assessment of any named company.")
@@ -413,11 +413,11 @@ def render_credit_tab(inputs, positions, receivables, snapshot, terms, margin, p
                 **{c: st.column_config.NumberColumn(f"{c.capitalize()} ({money_unit()})", format="%.2f")
                    for c in ("exposure", "overdue", "insured", "ecl")}})
     with col_c:
-        with st.container(key="panel_cr_chart"):
+        with st.container(key="panel_cr_chart", height="stretch"):
             section_head("Exposure concentration", "Insured and uninsured receivables by counterparty.")
             st.plotly_chart(localize_figure(build_exposure_chart(table)), width="stretch", theme=None,
                             config=PLOTLY_CONFIG, key="chart_cr_exposure")
-    with st.container(key="panel_cr_stress"):
+    with st.container(key="panel_cr_stress", height="stretch"):
         section_head("Deterministic credit stress under the active market scenario",
                      "Hypothetical delays, downgrades and defaults applied to the daily engine. Delays move cash "
                      "later without a loss; defaults create claims and losses; downgrades remove eligibility.")
@@ -434,7 +434,7 @@ def render_credit_tab(inputs, positions, receivables, snapshot, terms, margin, p
                          "min_receivable_contribution")}})
         provenance_note("A delay that ends after the day of minimum liquidity does not change the minimum; it can "
                         "still change the peak funding need and the borrowing base.")
-    with st.container(key="panel_cr_mc"):
+    with st.container(key="panel_cr_mc", height="stretch"):
         section_head("Deterministic versus probabilistic credit",
                      "Same simulated market paths with scheduled collections and with simulated defaults, delays "
                      "and downgrades (one-factor model, asset correlation 0.2, wrong-way loading from the Treasury "

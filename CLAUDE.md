@@ -54,8 +54,8 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python
 | `core/treasury_analytics.py` | Adapter from the six-commodity book, scenarios, haircut and credit stress, Monte Carlo |
 | `core/hedge_frontier.py` | Stochastic multi-objective hedge frontier |
 | `core/case_study_2022.py` | Observed TTF 2022 prices through a hypothetical gas merchant |
-| `ui/treasury_views.py`, `ui/treasury_charts.py` | Treasury, Credit, Case study 2022 tabs, Overview projection, frontier panel |
-| `app.py` | Entry point: branded 4-section sidebar, hero + regime banner, methodology expander, 13 tabs |
+| `ui/treasury_views.py`, `ui/treasury_charts.py` | Daily cash, Credit, Case study 2022 tabs, Overview projection, frontier panel |
+| `app.py` | Entry point: branded 4-section sidebar, slim header, verdict with liquidity runway, methodology expander, 5 sections with sub-tabs |
 
 ## Zero-leakage boundary (enforced by `tests/test_architecture_and_app.py`)
 
@@ -102,7 +102,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python
 - No dual y-axes; use `make_subplots(rows=2, cols=1, shared_xaxes=True)`.
 - Bridges use `horizontal_bridge` in `ui/charts.py`: horizontal `go.Waterfall`, totals take `x=None`, values in a
   fixed right-margin column so no line or bar can cut a digit. Long category names go on the y axis.
-- Let Plotly space ticks (`nticks`), never a fixed `dtick`, and keep `automargin` on: narrow panels must thin out
+- Let Plotly space ticks, never a fixed `dtick` and no `nticks` on category axes (it drops names), and keep `automargin` on: narrow panels must thin out
   rather than overlap or clip.
 - Add `add_vrect(row=..., col=...)` shapes AFTER the subplot has a trace (empty subplots are skipped).
 
