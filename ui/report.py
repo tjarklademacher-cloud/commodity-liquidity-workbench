@@ -98,18 +98,20 @@ def build_report_html(
             ["Facility limit / drawn", f"{fmt_millions(terms.facility_limit)} / {fmt_millions(terms.drawn_revolver)}"],
             ["Revolver headroom", fmt_millions(bb.available_headroom)],
             ["Margin financing line", fmt_millions(terms.margin_line_limit)],
-            [f"LaR 95%, {mc.horizon_days}-day", fmt_signed_millions(mc.p05_net_buffer)],
+            [f"5th percentile buffer after {mc.horizon_days} days, from today's prices", fmt_signed_millions(mc.p05_net_buffer)],
             ["Squeeze / deficiency breakeven",
              f"{fmt_pct(sweep.upside_squeeze_breakeven_pct) if sweep.upside_squeeze_breakeven_pct is not None else 'none'}"
              f" / {fmt_pct(sweep.downside_deficiency_breakeven_pct) if sweep.downside_deficiency_breakeven_pct is not None else 'none'}"],
-            ["Shortfall within 20 trading days", fmt_pct(runway.prob_breach_within_horizon, 2) + " of paths"],
+            ["Runs short within 20 trading days, from today's prices", fmt_pct(runway.prob_breach_within_horizon, 2) + " of paths"],
         ]
         recon_rows = [[html.escape(bridge_label(w.label)), fmt_millions(w.amount), fmt_millions(w.running_total)]
                       for w in bb.waterfall]
         action_rows = [
             [str(i + 1), html.escape(a.label),
-             fmt_millions(a.required_usd) if a.required_usd is not None else "Not sufficient alone",
+             fmt_millions(a.required_usd) if a.required_usd is not None else "No size closes it",
              "Yes" if a.feasible else "No",
+             "Not tested" if a.covers_daily is None else
+             ("Yes" if a.covers_daily else f"No, short by {fmt_millions(a.daily_gap_left_usd)}"),
              html.escape(a.detail) + (f" Can contribute up to {fmt_millions(a.capacity_usd)}."
                                       if a.capacity_usd is not None and not a.feasible else "")]
             for i, a in enumerate(plan.actions)
@@ -120,19 +122,19 @@ def build_report_html(
             ("Borrowing base bridge", _fig(build_borrowing_base_waterfall(bb), True)
              + _table(["Line", "Amount", "Running total"], recon_rows)),
             ("Margin-trap stress sweep", _fig(build_stress_sweep_chart(sweep, stress.shock_pct), False)),
-            (f"Monte Carlo liquidity-at-risk ({mc.n_sims:,} paths, {mc.horizon_days}-day)",
+            (f"Simulated buffer after {mc.horizon_days} days, from today's prices ({mc.n_sims:,} paths)",
              _fig(build_mc_distribution_chart(mc), False)
              + _table(["Measure", "Value"], [
-                 ["LaR 95% (5th percentile buffer)", fmt_signed_millions(mc.p05_net_buffer)],
-                 ["LaR 99% (1st percentile buffer)", fmt_signed_millions(mc.p01_net_buffer)],
+                 ["5th percentile buffer", fmt_signed_millions(mc.p05_net_buffer)],
+                 ["1st percentile buffer", fmt_signed_millions(mc.p01_net_buffer)],
                  ["Expected shortfall 95%", fmt_signed_millions(mc.es95_net_buffer)],
-                 ["P(critical squeeze)", fmt_pct(mc.prob_critical, 2)],
+                 [f"Ends in a critical squeeze after {mc.horizon_days} days, from today's prices", fmt_pct(mc.prob_critical, 2)],
              ])),
             ("Liquidity runway, 20 trading days", _fig(build_runway_fan_chart(runway), False)),
             (f"Contingency funding plan: {html.escape(plan.target_label)}",
              f"<p>Net buffer in this scenario {fmt_signed_millions(plan.target_net_buffer)}; "
              f"shortfall to close {fmt_millions(plan.shortfall)}.</p>"
-             + _table(["#", "Action", "Size needed", "Sufficient alone", "Detail"], action_rows, numeric_from=2)
+             + _table(["#", "Action", "Size for the static gap", "Covers the static gap", "Covers the daily peak", "Detail"], action_rows, numeric_from=2)
              + "<h3>Early-warning triggers (parallel moves)</h3>"
              + _table(["Move", "Regime", "Meaning"], trigger_rows, numeric_from=0)),
         ]
@@ -186,7 +188,7 @@ def build_report_html(
             mc_rows = [
                 ["Paths / horizon / seed", f"{cfmc.n_paths:,} / {cfmc.horizon_days} days / {cfmc.seed}"],
                 ["Method", html.escape(cfmc.method)],
-                ["P(any unfunded day)", fmt_pct(cfmc.prob_any_shortfall, 2)],
+                [f"Has an unfunded day within {cfmc.horizon_days} days, from today's prices", fmt_pct(cfmc.prob_any_shortfall, 2)],
                 ["Liquidity reserve 95% / 99%", f"{fmt_millions(cfmc.reserve_95)} / {fmt_millions(cfmc.reserve_99)}"],
                 ["Lowest liquidity, 5th percentile", fmt_signed_millions(cfmc.min_liquidity_percentiles["p5"])],
             ]

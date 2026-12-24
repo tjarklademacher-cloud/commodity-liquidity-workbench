@@ -566,8 +566,8 @@ def render_ledger_table(df: pd.DataFrame, file_stub: str) -> None:
 def cashflow_mc_kpis(res: Any) -> list[dict[str, Any]]:
     cond = res.expected_max_shortfall_given_shortfall
     return [
-        {"label": "P(any unfunded day)", "value": fmt_pct(res.prob_any_shortfall, 2),
-         "context": f"{res.n_paths:,} paths, {res.horizon_days} days",
+        {"label": f"Unfunded day within {res.horizon_days} days, from today's prices", "value": fmt_pct(res.prob_any_shortfall, 2),
+         "context": f"Share of {res.n_paths:,} paths with cash below the minimum on at least one day",
          "status": "breach" if res.prob_any_shortfall > 0.05 else None, "status_text": "Above 5%"},
         {"label": "Mean largest gap, if short", "value": fmt_millions(cond) if cond is not None else "None",
          "context": "Average of each short path's largest unpaid amount"},
@@ -604,8 +604,9 @@ def render_calibration_table(calibration: Any) -> None:
 
 
 RISK_MEASURE_NOTES = (
-    "Liquidity-at-risk (LaR) q%: the (100-q)th percentile of the simulated net liquidity buffer at the horizon. "
-    "Expected shortfall 95%: the mean buffer of the worst 5% of paths. P(any unfunded day): share of paths whose "
+    "5th (1st) percentile buffer: the simulated net liquidity buffer that 95% (99%) of paths end above. It is a "
+    "level; Liquidity-at-Risk, used in Daily cash, is the fall from today's liquidity. "
+    "Expected shortfall 95%: the mean buffer of the worst 5% of paths. Unfunded day: share of paths whose "
     "daily ledger shows cash below the minimum after same-day funding on at least one day. Liquidity reserve 95%: "
     "the 95th percentile of each path's largest unpaid amount. Percentile intervals use order statistics; with "
     "few paths in the tail they are wide."

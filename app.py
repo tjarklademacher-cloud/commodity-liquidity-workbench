@@ -26,6 +26,7 @@ from core.data_feed import DEFAULT_SAMPLE_CSV_PATH
 from core.haircuts import compute_portfolio_inventory
 from core.schemas import (
     CAP_TIER_OPTIONS,
+    ContingencyPlan,
     COMMODITY_SPECS,
     DEFAULT_FACILITY_TERMS,
     REQUIRED_TICKERS,
@@ -70,6 +71,7 @@ from ui.treasury_views import (
     render_credit_tab,
     render_mo_frontier,
     render_overview_projection,
+    treasury_settings,
     render_treasury_tab,
     reset_treasury_state,
 )
@@ -87,6 +89,7 @@ from ui.cache import (
     cached_hedge_frontier,
     cached_live_market,
     cached_monte_carlo,
+    cached_plan_check,
     cached_runway,
     cached_sample_market,
     cached_scenario_suite,
@@ -443,6 +446,27 @@ def _money_column(label: str) -> st.column_config.NumberColumn:
     return st.column_config.NumberColumn(f"{label} ({money_unit()})", format="%.2f")
 
 
+def daily_peak_text(plan: ContingencyPlan) -> str:
+    """Why the daily peak differs from the static gap, in one line."""
+    peak, same_day = plan.daily_peak_usd or 0.0, plan.daily_peak_same_day_draw_usd or 0.0
+    if peak <= 0:
+        return f"No unfunded day within {plan.daily_horizon_days} business days"
+    if peak - same_day > 1.0:
+        return f"Largest unfunded day. {fmt_millions(same_day)} if the revolver could be drawn the same day"
+    return f"Largest unfunded day within {plan.daily_horizon_days} business days"
+
+
+def smallest_covering_both(plan: ContingencyPlan) -> tuple[str, str]:
+    """Smallest cash-like action that leaves no static gap and no unfunded day."""
+    if plan.shortfall <= 0 and (plan.daily_peak_usd or 0.0) <= 0:
+        return "None needed", "No static gap and no unfunded day"
+    sized = [a for a in plan.actions if a.feasible and a.size_covering_both_usd is not None]
+    if not sized:
+        return "None", "Combine several actions"
+    best = min(sized, key=lambda a: a.size_covering_both_usd)
+    return fmt_millions(best.size_covering_both_usd), best.label
+
+
 def main() -> None:
     st.set_page_config(
         page_title="Commodity Liquidity Workbench",
@@ -478,7 +502,7 @@ def main() -> None:
         tab_cert, tab_inv, tab_ar = st.tabs(["Borrowing base", "Inventory", "Receivables"])
     with sec_stress:
         tab_stress, tab_heat, tab_mc, tab_replay, tab_case = st.tabs(
-            ["Stress sweep", "Scenario heatmap", "Monte Carlo LaR", "Replays", "Case study 2022"])
+            ["Stress sweep", "Scenario heatmap", "Monte Carlo", "Replays", "Case study 2022"])
     with sec_treasury:
         tab_treasury, tab_credit = st.tabs(["Daily cash", "Credit"])
     with sec_plan:
@@ -527,7 +551,7 @@ def main() -> None:
         with st.expander("Calibration and simulation settings" + ("" if advanced else " (advanced model)")):
             render_simulation_settings()
             st.caption("Calibration window and method drive the cash-flow simulation and the provenance panel. The "
-                       "legacy liquidity-at-risk below always uses the full loaded history." + in_use)
+                       "percentile buffers below always use the full loaded history." + in_use)
 
     items = compute_portfolio_inventory(positions, market.snapshot)
     bb = calculate_borrowing_base(items, receivables, terms)
@@ -609,6 +633,8 @@ def main() -> None:
     else:
         plan_shocks, plan_label = stress.shocks_map, f"Active scenario ({scenario})"
     plan = build_contingency_plan(positions, receivables, market.snapshot, terms, sweep, plan_shocks, plan_label)
+    plan = cached_plan_check(inputs, margin_settings.model_dump_json(), treasury_settings().model_dump_json(),
+                             plan.model_dump_json())
     availability = min(terms.facility_limit, bb.final_borrowing_base)
     usage = terms.drawn_revolver / availability if availability > 0 else float("inf")
     be_up = view_sweep.upside_squeeze_breakeven_pct
@@ -653,15 +679,16 @@ def main() -> None:
                 "label": "First unfunded day",
                 "value": f"Day {first_day}" if first_day > 0 else "None",
                 "context": f"Daily ledger, {cf_settings.horizon_days} business days. "
-                           f"P(any unfunded day) {fmt_pct(cfmc.prob_any_shortfall, 1)} over {cfmc.n_paths:,} paths",
+                           f"From today's prices, {fmt_pct(cfmc.prob_any_shortfall, 1)} of {cfmc.n_paths:,} paths "
+                           "have at least one",
                 "status": "breach" if first_day > 0 else None, "status_text": "Shortfall",
             }
         else:
             last_card = {
-                "label": f"LaR 95% · {mc.horizon_days}-day",
+                "label": f"5th percentile buffer · {mc.horizon_days}-day",
                 "value": fmt_signed_millions(mc.p05_net_buffer),
-                "context": f"5th percentile buffer over {mc.n_sims:,} paths. "
-                           f"P(critical squeeze) {fmt_pct(mc.prob_critical, 1)}",
+                "context": f"From today's prices, 95% of {mc.n_sims:,} paths end above this. "
+                           f"{fmt_pct(mc.prob_critical, 1)} end in a critical squeeze",
                 "status": "breach" if mc.p05_net_buffer < 0 else None, "status_text": "Below zero",
             }
         shocked = adv if advanced else stress
@@ -728,7 +755,7 @@ def main() -> None:
         col_note, col_btn = st.columns([2.6, 1], gap="medium", vertical_alignment="center")
         with col_note:
             provenance_note("Download a self-contained HTML report of this view for a credit or risk committee: "
-                            "verdict, scenario comparison, borrowing base, stress sweep, liquidity-at-risk, runway and "
+                            "verdict, scenario comparison, borrowing base, stress sweep, simulated buffer, runway and "
                             "funding plan" + (", plus margin, ledger, simulation and provenance sections."
                                               if advanced else "."))
         with col_btn:
@@ -768,11 +795,12 @@ def main() -> None:
             fix = next((a for a in plan.actions if a.feasible), None)
             if plan.shortfall > 0 and fix is not None:
                 findings.append(("caution", f"Smallest single fix for {plan.target_label.lower()}: "
-                                            f"<b>{fix.label.lower()}</b>, {fmt_millions(fix.required_usd)} "
-                                            "(see Funding plan)."))
+                                            f"<b>{fix.label.lower()}</b>, {fmt_millions(fix.required_usd)}. "
+                                            + ("It also covers the daily peak." if fix.covers_daily else
+                                               "It does not cover the daily peak.") + " See Funding plan."))
             findings.append(("breach" if runway.prob_breach_within_horizon > 0 else "neutral",
                              f"<b>{fmt_pct(runway.prob_breach_within_horizon, 1)}</b> of {runway.n_paths:,} "
-                             f"simulated paths run out of liquidity within {runway.horizon_days} trading days."))
+                             f"simulated paths run short within {runway.horizon_days} trading days, from today's prices."))
             if replay is not None:
                 findings.append(("caution" if replay.deficiency_days else "neutral",
                                  f"Replay: base below drawn on <b>{replay.deficiency_days} of {replay.n_days} "
@@ -1004,25 +1032,28 @@ def main() -> None:
     with tab_mc:
         render_kpi_row(
             [
-                {"label": "LaR 95%", "value": fmt_signed_millions(mc.p05_net_buffer),
-                 "context": f"5th percentile buffer, {mc.horizon_days}-day",
+                {"label": "5th percentile buffer", "value": fmt_signed_millions(mc.p05_net_buffer),
+                 "context": f"After {mc.horizon_days} days, from today's prices",
                  "status": "breach" if mc.p05_net_buffer < 0 else None, "status_text": "Below zero"},
-                {"label": "LaR 99%", "value": fmt_signed_millions(mc.p01_net_buffer),
-                 "context": f"1st percentile buffer, {mc.horizon_days}-day",
+                {"label": "1st percentile buffer", "value": fmt_signed_millions(mc.p01_net_buffer),
+                 "context": f"After {mc.horizon_days} days, from today's prices",
                  "status": "breach" if mc.p01_net_buffer < 0 else None, "status_text": "Below zero"},
                 {"label": "Expected shortfall 95%", "value": fmt_signed_millions(mc.es95_net_buffer),
                  "context": "Mean buffer of the worst 5% of paths"},
-                {"label": "P(critical squeeze)", "value": fmt_pct(mc.prob_critical, 2),
-                 "context": f"{mc.regime_counts['CRITICAL_SQUEEZE']:,} of {mc.n_sims:,} paths"},
-                {"label": "P(margin trap)", "value": fmt_pct(mc.prob_margin_trap, 1),
-                 "context": f"P(BB deficiency) {fmt_pct(mc.prob_deficiency, 1)}"},
+                {"label": f"In a critical squeeze after {mc.horizon_days} days, from today's prices",
+                 "value": fmt_pct(mc.prob_critical, 2),
+                 "context": f"{mc.regime_counts['CRITICAL_SQUEEZE']:,} of {mc.n_sims:,} paths end with a buffer below "
+                            "zero"},
+                {"label": f"In a margin trap after {mc.horizon_days} days, from today's prices",
+                 "value": fmt_pct(mc.prob_margin_trap, 1),
+                 "context": f"A further {fmt_pct(mc.prob_deficiency, 1)} of paths end in a borrowing base deficiency"},
             ]
         )
         chart(build_mc_distribution_chart(mc), "chart_mc", "Simulated net liquidity buffer",
               f"{mc.n_sims:,} correlated lognormal paths over {mc.horizon_days} trading days, seed {mc.seed}. "
               "Red: paths at or below the 5th percentile.")
         lar_lo, lar_hi = percentile_interval(mc.net_buffer_samples, 0.05)
-        provenance_note(f"Sampling interval for LaR 95% (95% confidence, order statistics over {mc.n_sims:,} paths): "
+        provenance_note(f"Sampling interval for the 5th percentile buffer (95% confidence, order statistics over {mc.n_sims:,} paths): "
                         f"{fmt_signed_millions(lar_lo)} to {fmt_signed_millions(lar_hi)}. More paths narrow the "
                         "interval; they do not make the model more accurate. " + RISK_MEASURE_NOTES)
         col_corr, col_vols = st.columns([1.25, 1], gap="medium")
@@ -1053,8 +1084,9 @@ def main() -> None:
             day20 = {k: v[-1] for k, v in runway.percentiles.items()}
             render_kpi_row(
                 [
-                    {"label": "Shortfall within 20 days", "value": fmt_pct(runway.prob_breach_within_horizon, 2),
-                     "context": f"{sum(runway.first_breach_counts):,} of {runway.n_paths:,} paths"},
+                    {"label": "Runs short within 20 days, from today's prices", "value": fmt_pct(runway.prob_breach_within_horizon, 2),
+                     "context": f"{sum(runway.first_breach_counts):,} of {runway.n_paths:,} paths have a static buffer below "
+                                "zero on at least one day"},
                     {"label": "Median day of first shortfall",
                      "value": f"Day {runway.median_first_breach_day:.0f}"
                      if runway.median_first_breach_day is not None else "None",
@@ -1229,27 +1261,28 @@ def main() -> None:
         st.radio("Plan against", ["active", "worst"], key="cfp_target", horizontal=True,
                  format_func=lambda k: {"active": "Active scenario",
                                         "worst": "Worst parallel shock in the sweep"}[k])
-        provenance_note("Each action is sized with the stress engine to bring this scenario's net liquidity buffer "
-                        "back to zero on its own. In practice desks combine smaller amounts of several actions.")
-        fix = next((a for a in plan.actions if a.feasible), None)
+        provenance_note("Two checks per action. The static gap: does this size bring the net liquidity buffer of the "
+                        "scenario back to zero? The daily peak: replayed day by day, is any day still unfunded?")
+        both_size, both_context = smallest_covering_both(plan)
         render_kpi_row(
             [
                 {"label": "Net buffer in this scenario", "value": fmt_signed_millions(plan.target_net_buffer),
                  "context": plan.target_label,
                  "status": "breach" if plan.target_net_buffer < 0 else None, "status_text": "Shortfall"},
-                {"label": "Shortfall to close", "value": fmt_millions(plan.shortfall),
-                 "context": "Amount each action must cover"},
-                {"label": "Smallest sufficient action",
-                 "value": fmt_millions(fix.required_usd) if fix is not None and plan.shortfall > 0 else "None needed",
-                 "context": fix.label if fix is not None and plan.shortfall > 0 else "Buffer already at or above zero"},
+                {"label": "Static gap to close", "value": fmt_millions(plan.shortfall),
+                 "context": "Everything settles at once"},
+                {"label": "Daily peak to cover", "value": fmt_millions(plan.daily_peak_usd),
+                 "context": daily_peak_text(plan)},
+                {"label": "Smallest action that covers both",
+                 "value": both_size, "context": both_context},
                 {"label": "Margin financing line", "value": fmt_millions(terms.margin_line_limit),
                  "context": "Set in the sidebar; funds margin calls only"},
             ]
         )
         with panel("cfp_actions"):
             section_head("Remedial actions, ranked",
-                         "Sufficient actions first, smallest size first. Size is in the reporting currency.")
-            render_action_list(plan.actions)
+                         "Actions that pass both checks first. The amount on the right closes the static gap.")
+            render_action_list(plan.actions, plan.daily_draw_delay_days)
         col_trig, col_rev = st.columns(2, gap="medium")
         with col_trig:
             with panel("cfp_triggers"):

@@ -189,6 +189,11 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
                  f"{scenario_label}: futures move linearly over {ts.ramp_days} business days, then hold. Each day "
                  f"starts from the previous day's closing state. Horizon {ts.horizon_days} business days.")
     render_kpi_row([
+        {"label": "Available liquidity today", "value": fmt_millions(run.ledger["available_liquidity"][0, 0]),
+         "context": f"undrawn revolver {fmt_millions(run.ledger['revolver_undrawn'][0, 0])}; drawn "
+                    f"{fmt_millions(run.ledger['revolver_drawn'][0, 0])}"},
+        {"label": "Restricted margin collateral", "value": fmt_millions(run.ledger["restricted_cash"][0, 0]),
+         "context": "posted initial margin; it cannot pay obligations"},
         {"label": "Minimum available liquidity", "value": fmt_signed_millions(d["min_liquidity"]),
          "context": f"on {d['min_liquidity_date']}", "status": "breach" if d["min_liquidity"] < 0 else None,
          "status_text": "Below zero"},
@@ -256,14 +261,14 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
                  f"seed {mc.seed}, horizon {mc.horizon_days} business days, credit outcomes {mc.credit_mode}.")
     lo, hi = m.prob_breach_interval
     render_kpi_row([
-        {"label": "Probability of a liquidity breach", "value": fmt_pct(m.prob_breach, 1),
-         "context": f"95% sampling interval {fmt_pct(lo, 1)} to {fmt_pct(hi, 1)}; threshold: cash below "
-                    f"{fmt_millions(m.breach_threshold)}"},
+        {"label": f"Short of cash within {mc.horizon_days} business days, from today's prices", "value": fmt_pct(m.prob_breach, 1),
+         "context": f"paths with cash below {fmt_millions(m.breach_threshold)} on at least one day; 95% sampling "
+                    f"interval {fmt_pct(lo, 1)} to {fmt_pct(hi, 1)}"},
         {"label": f"Liquidity-at-Risk {m.confidence:.0%}", "value": fmt_millions(m.lar),
          "context": f"deterioration from {fmt_millions(m.baseline_liquidity)}; interval "
                     f"{fmt_millions(m.lar_interval[0])} to {fmt_millions(m.lar_interval[1])}"},
         {"label": "Expected liquidity shortfall", "value": fmt_millions(m.els),
-         "context": f"mean deterioration beyond LaR {m.confidence:.0%}"},
+         "context": "mean fall in liquidity on the paths beyond that level"},
         {"label": "Funding need p95 / p99", "value": f"{fmt_millions(m.funding_p95)} / {fmt_millions(m.funding_p99)}",
          "context": f"expected unfunded {fmt_millions(m.expected_unfunded)}"},
         {"label": "Median minimum liquidity", "value": fmt_signed_millions(m.min_liquidity_median),
@@ -345,6 +350,15 @@ def render_validation(prices_df: pd.DataFrame, inputs: tuple[str, str, str, str]
                     "moments, and treat small samples (under five expected exceptions) as inconclusive.")
 
 
+def day_by_day_reason(ts: TreasurySettings) -> str:
+    """One sentence on why the daily figures differ from the static headline."""
+    delay = ts.drawdown_delay_days
+    draw = ("lets revolver draws arrive the same day" if delay == 0 else
+            f"lets revolver draws arrive {delay} business {'day' if delay == 1 else 'days'} after the request")
+    return (f"The headline settles everything at once. This engine spreads the move over {ts.ramp_days} business days, "
+            f"{draw} and posts initial margin on whole contracts, so its figures differ.")
+
+
 def render_overview_projection(positions, receivables, snapshot, terms, margin, prices_df, inputs, shocks) -> None:
     ss = _ss()
     ts = treasury_settings()
@@ -353,24 +367,19 @@ def render_overview_projection(positions, receivables, snapshot, terms, margin, 
     mc = cached_treasury_mc(inputs, margin.model_dump_json(), ts.model_dump_json(), prices_df, model_key(),
                             int(ss["tr_paths"]), int(ss["tr_seed"]), float(ss["tr_conf"]), ss["tr_credit"],
                             float(ss["tr_wrongway"]))
-    L = run.ledger
     with st.container(key="panel_overview_treasury"):
-        section_head("Daily treasury projection",
-                     f"Path-dependent engine, {ts.horizon_days} business days. Restricted margin collateral is "
-                     "posted initial margin; it is not available to pay obligations.")
+        section_head("And day by day?", day_by_day_reason(ts))
         render_kpi_row([
-            {"label": "Available liquidity today", "value": fmt_millions(L["available_liquidity"][0, 0]),
-             "context": f"undrawn revolver {fmt_millions(L['revolver_undrawn'][0, 0])}; drawn "
-                        f"{fmt_millions(L['revolver_drawn'][0, 0])}"},
-            {"label": "Restricted margin collateral", "value": fmt_millions(L["restricted_cash"][0, 0]),
-             "context": f"peak in scenario {fmt_millions(d['peak_im'])}"},
-            {"label": "Minimum projected liquidity", "value": fmt_signed_millions(d["min_liquidity"]),
-             "context": f"active scenario, {d['min_liquidity_date']}",
+            {"label": "Lowest liquidity in this scenario", "value": fmt_signed_millions(d["min_liquidity"]),
+             "context": f"On {d['min_liquidity_date']}: cash, funds in transit and undrawn revolver",
              "status": "breach" if d["min_liquidity"] < 0 else None, "status_text": "Below zero"},
-            {"label": "Peak funding requirement", "value": fmt_millions(d["peak_funding"]),
-             "context": f"active scenario; simulated p95 {fmt_millions(mc.metrics.funding_p95)}"},
-            {"label": "Probability of a breach", "value": fmt_pct(mc.metrics.prob_breach, 1),
-             "context": f"{mc.n_paths:,} simulated paths, {METHOD_LABELS[mc.method]}"},
+            {"label": "Largest unfunded day in this scenario", "value": fmt_millions(d["peak_funding"]),
+             "context": f"First unfunded day {d['first_breach_date']}" if d["first_breach_date"]
+                        else f"Every day is funded over {ts.horizon_days} business days"},
+            {"label": f"Short of cash within {mc.horizon_days} business days, from today's prices",
+             "value": fmt_pct(mc.metrics.prob_breach, 1),
+             "context": f"Share of {mc.n_paths:,} simulated paths with cash below "
+                        f"{fmt_millions(mc.metrics.breach_threshold)} on at least one day"},
         ])
 
 
@@ -444,10 +453,10 @@ def render_credit_tab(inputs, positions, receivables, snapshot, terms, margin, p
         sched = cached_treasury_mc(*args, "scheduled", 0.0)
         sim = cached_treasury_mc(*args, "simulated", float(ss["tr_wrongway"]))
         render_kpi_row([
-            {"label": "P(breach), scheduled collections", "value": fmt_pct(sched.metrics.prob_breach, 1),
-             "context": f"funding p95 {fmt_millions(sched.metrics.funding_p95)}"},
-            {"label": "P(breach), simulated credit", "value": fmt_pct(sim.metrics.prob_breach, 1),
-             "context": f"funding p95 {fmt_millions(sim.metrics.funding_p95)}"},
+            {"label": f"Short of cash within {sched.horizon_days} days, scheduled collections", "value": fmt_pct(sched.metrics.prob_breach, 1),
+             "context": f"from today's prices; funding p95 {fmt_millions(sched.metrics.funding_p95)}"},
+            {"label": f"Short of cash within {sim.horizon_days} days, simulated credit", "value": fmt_pct(sim.metrics.prob_breach, 1),
+             "context": f"from today's prices; funding p95 {fmt_millions(sim.metrics.funding_p95)}"},
             {"label": "Mean realized credit loss", "value": fmt_millions(sim.metrics.credit_loss_mean),
              "context": f"over {sim.horizon_days} business days, simulated"},
         ])
@@ -462,7 +471,7 @@ def render_mo_frontier(inputs, margin: MarginSettings, prices_df: pd.DataFrame, 
         section_head("Economic risk against funding need (stochastic frontier)",
                      "Each hedge ratio runs the same simulated paths (common random numbers) through the daily "
                      "engine. Lower-left is better on both axes; no ratio is optimal in general.")
-        st.slider("Maximum acceptable probability of a liquidity breach", 0.0, 1.0, step=0.05, key="hf_max_breach")
+        st.slider("Maximum acceptable share of paths short of cash", 0.0, 1.0, step=0.05, key="hf_max_breach")
         df = cached_mo_frontier(inputs, margin.model_dump_json(), ts.model_dump_json(), prices_df, model_key(), scope,
                                 min(500, int(ss["tr_paths"])), int(ss["tr_seed"]), float(ss["hf_max_breach"]), None)
         st.plotly_chart(localize_figure(build_pareto_frontier_chart(df)), width="stretch", theme=None,

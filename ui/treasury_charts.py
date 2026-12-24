@@ -171,7 +171,7 @@ def build_pareto_frontier_chart(df: pd.DataFrame) -> go.Figure:
             text=[f"{r:.0%}" for r in sub["hedge_ratio"]], textposition="top center",
             customdata=sub[["hedge_ratio", "prob_breach", "label"]].to_numpy(),
             hovertemplate=("Hedge %{customdata[0]:.0%}<br>Economic downside %{x:,.2f} USD M<br>Funding p95 "
-                           "%{y:,.2f} USD M<br>P(breach) %{customdata[1]:.1%}<br>%{customdata[2]}<extra></extra>")))
+                           "%{y:,.2f} USD M<br>Short of cash %{customdata[1]:.1%}<br>%{customdata[2]}<extra></extra>")))
     apply_institutional_layout(fig, height=380, xaxis_title="Economic downside: 5% quantile loss (USD M)",
                                yaxis_title="Funding need, 95th percentile (USD M)")
     fig.update_layout(hovermode="closest")

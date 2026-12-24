@@ -162,7 +162,7 @@ def app() -> AppTest:
 # Five sections, each followed by its own views (depth first).
 TAB_LABELS = ["Overview",
               "Collateral", "Borrowing base", "Inventory", "Receivables",
-              "Stress", "Stress sweep", "Scenario heatmap", "Monte Carlo LaR", "Replays", "Case study 2022",
+              "Stress", "Stress sweep", "Scenario heatmap", "Monte Carlo", "Replays", "Case study 2022",
               "Treasury", "Daily cash", "Credit",
               "Plan", "Funding plan", "Hedging"]
 
@@ -266,7 +266,7 @@ def test_app_monte_carlo_controls(app):
     app.session_state["mc_sims"] = 1000
     app.run()
     assert len(app.exception) == 0
-    assert "LaR 95% · 10-day" in " ".join(m.value for m in app.markdown)
+    assert "5th percentile buffer · 10-day" in " ".join(m.value for m in app.markdown)
     assert "1,000 paths, 10-day" in " ".join(m.value for m in app.markdown)
 
 
@@ -351,3 +351,14 @@ def test_sources_uses_total_matches_net_buffer_with_margin_line(market, position
     bar_total = sum(v for v in trace.x if v is not None)
     assert abs(bar_total - stress.net_liquidity_buffer / 1e6) < 1e-6
     assert fig.layout.annotations[-1].text == f"<b>{trace.text[-1]}</b>"
+
+
+def test_overview_has_one_headline_and_labelled_probabilities(app):
+    """Static stress is the only headline; daily figures sit in their own block; probabilities say what they count."""
+    text = " ".join(m.value for m in app.markdown)
+    assert text.count('class="verdict"') == 1
+    assert "And day by day?" in text and "so its figures differ" in text
+    assert "Runs short within 20 days, from today&#x27;s prices" in text
+    for vague in ("Probability of a breach", "P(critical squeeze)", "P(breach)", "LaR 95%", "Sufficient alone"):
+        assert vague not in text, vague
+    assert "Covers the static gap" in text and "Daily peak still short by" in text

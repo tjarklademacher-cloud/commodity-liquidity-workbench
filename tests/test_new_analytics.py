@@ -228,3 +228,49 @@ def test_breaking_moves_bracket_the_crossing(default_positions, default_receivab
     r = run_stress_scenario(default_positions, default_receivables, snapshot, default_terms,
                             per_commodity_shocks={"GC=F": fall - 0.01})
     assert r.bb_deficiency_cure > 0
+
+
+# ---- Funding plan against the daily engine -------------------------------------------------------------------
+
+def _daily_plan(positions, receivables, snapshot, terms, shock=0.14, **settings):
+    from core.contingency import build_contingency_plan
+    from core.margin_engine import default_margin_settings
+    from core.plan_check import check_plan_against_daily_engine
+    from core.treasury_analytics import TreasurySettings
+
+    sweep = run_stress_sweep(positions, receivables, snapshot, terms)
+    plan = build_contingency_plan(positions, receivables, snapshot, terms, sweep,
+                                  {t: shock for t in REQUIRED_TICKERS}, "test")
+    return check_plan_against_daily_engine(plan, positions, receivables, snapshot, terms, default_margin_settings(),
+                                           TreasurySettings(**settings))
+
+
+def test_static_fix_is_not_reported_as_covering_the_daily_peak(default_positions, default_receivables, snapshot,
+                                                               default_terms):
+    plan = _daily_plan(default_positions, default_receivables, snapshot, default_terms)
+    cash = next(a for a in plan.actions if a.key == "cash")
+    assert plan.daily_peak_usd > plan.shortfall > 0
+    assert cash.feasible and cash.covers_daily is False and cash.daily_gap_left_usd > 0
+    assert cash.size_covering_both_usd > cash.required_usd
+    assert plan.daily_peak_same_day_draw_usd < plan.daily_peak_usd
+
+
+def test_size_that_covers_both_really_leaves_no_unfunded_day(default_positions, default_receivables, snapshot,
+                                                             default_terms):
+    from core.liquidity_metrics import deterministic_summary
+    from core.margin_engine import default_margin_settings
+    from core.treasury_analytics import TreasurySettings, run_book_scenario
+
+    plan = _daily_plan(default_positions, default_receivables, snapshot, default_terms)
+    cash = next(a for a in plan.actions if a.key == "cash")
+    for size, funded in ((cash.size_covering_both_usd, True), (cash.size_covering_both_usd - 0.05e6, False)):
+        richer = _with(default_terms, unrestricted_cash=default_terms.unrestricted_cash + size)
+        run = run_book_scenario(default_positions, default_receivables, snapshot, richer, default_margin_settings(),
+                                TreasurySettings(), {t: 0.14 for t in REQUIRED_TICKERS})
+        assert (deterministic_summary(run)["peak_funding"] <= 1.0) is funded
+
+
+def test_no_shock_needs_no_action_in_either_check(default_positions, default_receivables, snapshot, default_terms):
+    plan = _daily_plan(default_positions, default_receivables, snapshot, default_terms, shock=0.0)
+    assert plan.shortfall == 0 and plan.daily_peak_usd == 0
+    assert all(a.covers_daily for a in plan.actions)

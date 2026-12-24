@@ -237,9 +237,9 @@ the base falls below the drawn balance.
 
 **Scenario heatmap.** Metals and softs shocked independently on a 17 x 17 grid.
 
-**Monte Carlo LaR.** Correlated price paths over 1 to 20 trading days from the recent return
-covariance. LaR 95% and 99% are the 5th and 1st percentile of the simulated net liquidity buffer. The
-liquidity runway follows daily paths for 20 trading days and records when each one first runs short.
+**Monte Carlo.** Correlated price paths over 1 to 20 trading days, starting from today's prices. The
+5th and 1st percentile buffer are levels: how much is left in a bad week. Liquidity-at-Risk is used only in
+Daily cash, for how far liquidity falls. The liquidity runway follows daily paths for 20 trading days and records when each one first runs short.
 
 **Hedging.** Sweeps the hedge ratio from 0% to 100% and shows the trade-off between margin calls in a
 rally and unprotected inventory value in a fall.
@@ -290,20 +290,46 @@ def render_author_panel() -> None:
     )
 
 
-def render_action_list(actions: Sequence[Any]) -> None:
-    """Ranked remedial actions as wrapped rows: label and size on one line, how and trade-off beneath."""
+def action_checks(action: Any) -> tuple[tuple[str, str], tuple[str, str] | None]:
+    """The two separate checks of a funding action as (text, status). The second is None if it was not run."""
+    static = (("Covers the static gap", "healthy") if action.feasible
+              else ("Does not cover the static gap", "neutral"))
+    if action.covers_daily is None:
+        return static, None
+    if action.covers_daily:
+        return static, ("Covers the daily peak", "healthy")
+    return static, (f"Daily peak still short by {fmt_millions(action.daily_gap_left_usd)}", "caution")
+
+
+def action_both_text(action: Any, draw_delay_days: int | None) -> str:
+    """What it takes for this action alone to pass both checks."""
+    if action.covers_daily is None or action.covers_daily:
+        return ""
+    if action.size_covering_both_usd is not None:
+        what = "of hedged notional removed" if action.key == "hedges" else "on its own"
+        return f"Size that covers both checks {what}: {fmt_millions(action.size_covering_both_usd)}."
+    late = (f" The daily engine draws the revolver first, and that cash arrives {draw_delay_days} business "
+            f"{'day' if draw_delay_days == 1 else 'days'} later." if draw_delay_days else "")
+    return "No size of this action covers the daily peak on its own." + late
+
+
+def render_action_list(actions: Sequence[Any], draw_delay_days: int | None = None) -> None:
+    """Ranked remedial actions as wrapped rows: label, both checks and size, then how and trade-off."""
     rows = []
     for i, a in enumerate(actions, start=1):
-        size = fmt_millions(a.required_usd) if a.required_usd is not None else "Not sufficient alone"
-        badge = _status_badge("Sufficient alone" if a.feasible else "Not sufficient alone",
-                              "healthy" if a.feasible else "neutral")
+        size = fmt_millions(a.required_usd) if a.required_usd is not None else "No size closes it"
+        static, daily = action_checks(a)
+        badge = " ".join(_status_badge(text, status) for text, status in (static, daily) if text) if daily else \
+            _status_badge(*static)
+        both = action_both_text(a, draw_delay_days)
         cap = (f" Can contribute up to {fmt_millions(a.capacity_usd)}." if a.capacity_usd is not None
                and not a.feasible else "")
         rows.append(
             f'<div class="audit-row" style="display:block;"><div style="display:flex;justify-content:space-between;'
             f'gap:12px;"><span><b>{i}. {html.escape(a.label)}</b> {badge}</span>'
             f'<span class="v">{size}</span></div><div style="color:{COLORS["text_secondary"]};margin-top:2px;">'
-            f'{html.escape(a.detail)}{html.escape(cap)}</div><div style="color:{COLORS["muted"]};font-size:12px;">'
+            f'{html.escape(a.detail)}{html.escape(cap)} {html.escape(both)}</div>'
+            f'<div style="color:{COLORS["muted"]};font-size:12px;">'
             f"Trade-off: {html.escape(a.side_effect)}</div></div>"
         )
     st.markdown(f"<div>{''.join(rows)}</div>", unsafe_allow_html=True)

@@ -23,7 +23,7 @@ from core.schemas import (
 
 ROOT = Path(__file__).resolve().parent.parent
 TABS = ["Overview", "Collateral", "Borrowing base", "Inventory", "Receivables",
-        "Stress", "Stress sweep", "Scenario heatmap", "Monte Carlo LaR", "Replays", "Case study 2022",
+        "Stress", "Stress sweep", "Scenario heatmap", "Monte Carlo", "Replays", "Case study 2022",
         "Treasury", "Daily cash", "Credit", "Plan", "Funding plan", "Hedging"]
 
 
@@ -43,7 +43,7 @@ def test_legacy_mode_is_default_and_unchanged(app):
     assert app.session_state["model_mode"] == "legacy"
     assert [t.label for t in app.tabs] == TABS
     text = _text(app)
-    assert "-$1.79M" in text and "LaR 95% · 5-day" in text
+    assert "-$1.79M" in text and "5th percentile buffer · 5-day" in text
     assert app.session_state["active_regime"] == LiquidityRegime.CRITICAL_SQUEEZE
 
 

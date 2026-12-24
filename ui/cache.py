@@ -36,6 +36,7 @@ from core.scenario_analytics import (
 )
 from core.schemas import (
     CrisisReplayResult,
+    ContingencyPlan,
     FacilityTerms,
     HedgeFrontierResult,
     HistoricalReplayResult,
@@ -54,6 +55,7 @@ from core.case_study_2022 import CaseStudyAssumptions, fetch_ttf_2022, run_case_
 from core.hedge_frontier import HedgeConstraints
 from core.hedge_frontier import run_hedge_frontier as run_mo_frontier
 from core.model_validation import moment_comparison, var_backtest, vol_forecast_evaluation
+from core.plan_check import check_plan_against_daily_engine
 from core.return_models import ReturnModel, calibrate_return_model
 from core.schemas import REQUIRED_TICKERS
 from core.treasury_analytics import (
@@ -307,6 +309,15 @@ def cached_treasury_mc(inputs: tuple[str, str, str, str], margin_json: str, ts_j
     return run_book_monte_carlo(positions, receivables, snapshot, terms, MarginSettings.model_validate_json(margin_json),
                                 TreasurySettings.model_validate_json(ts_json), model, n_paths, seed, confidence,
                                 credit_mode, 0.2, wrong_way)
+
+
+@st.cache_data(show_spinner=False, max_entries=32)
+def cached_plan_check(inputs: tuple[str, str, str, str], margin_json: str, ts_json: str, plan_json: str) -> ContingencyPlan:
+    """The funding plan with every action also tested through the daily engine."""
+    positions, receivables, terms, snapshot = _load_inputs(*inputs)
+    return check_plan_against_daily_engine(
+        ContingencyPlan.model_validate_json(plan_json), positions, receivables, snapshot, terms,
+        MarginSettings.model_validate_json(margin_json), TreasurySettings.model_validate_json(ts_json))
 
 
 @st.cache_data(show_spinner=False, max_entries=16)

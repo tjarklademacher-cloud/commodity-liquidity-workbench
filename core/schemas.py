@@ -491,6 +491,10 @@ class FundingAction(BaseModel):
     feasible: bool
     detail: str
     side_effect: str
+    # Filled by core.plan_check: what the daily engine still leaves unfunded after this action.
+    covers_daily: bool | None = None
+    daily_gap_left_usd: float | None = None
+    size_covering_both_usd: float | None = None
 
 
 class ContingencyPlan(BaseModel):
@@ -501,3 +505,7 @@ class ContingencyPlan(BaseModel):
     actions: list[FundingAction]
     breaking_moves: list[CommodityBreakingMove]
     triggers: list[TriggerLevel]
+    daily_peak_usd: float | None = None
+    daily_horizon_days: int | None = None
+    daily_draw_delay_days: int | None = None
+    daily_peak_same_day_draw_usd: float | None = None

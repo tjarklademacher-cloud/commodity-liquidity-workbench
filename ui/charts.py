@@ -549,8 +549,8 @@ def build_mc_distribution_chart(mc: MonteCarloResult) -> go.Figure:
                                opacity=0.75, hovertemplate="$%{x:.2f}M: %{y} paths<extra></extra>"))
     markers = [
         # Each label gets its own row, so labels of lines that sit close together never overlap.
-        (mc.p01_net_buffer / money_divisor(), f"LaR 99%: {_mtext(mc.p01_net_buffer)}", BREACH, "dash", 1.0, "right"),
-        (p05, f"LaR 95%: {_mtext(mc.p05_net_buffer)}", BREACH, "dash", 0.92, "left"),
+        (mc.p01_net_buffer / money_divisor(), f"1st percentile: {_mtext(mc.p01_net_buffer)}", BREACH, "dash", 1.0, "right"),
+        (p05, f"5th percentile: {_mtext(mc.p05_net_buffer)}", BREACH, "dash", 0.92, "left"),
         (mc.mean_net_buffer / money_divisor(), f"Mean: {_mtext(mc.mean_net_buffer)}", COLORS["muted"], "dot", 0.84,
          "right"),
         (0.0, "$0 buffer", COLORS["text"], "solid", 0.76, "left"),
