@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 import numpy as np
 
+from core.data_feed import is_synthetic
 from core.borrowing_base import calculate_borrowing_base
 from core.haircuts import compute_portfolio_inventory
 from core.schemas import (
@@ -224,7 +225,7 @@ def _certificate_payload(
             "borrower": borrower,
             "currency": "USD",
             "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "valuation_date": market_meta.as_of_date,
+            "valuation_date": "not applicable" if is_synthetic(market_meta) else market_meta.as_of_date,
             "market_data_source": market_meta.source_label,
             "used_fallback": market_meta.used_fallback,
         },

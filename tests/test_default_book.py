@@ -44,7 +44,7 @@ def test_default_borrowing_base(items, default_receivables, default_terms):
     assert bb.pre_cap_eligible_receivables == pytest.approx(67.20e6, abs=M)
     assert bb.final_borrowing_base == pytest.approx(144.94e6, abs=M)
     assert bb.concentration_cutback_dollars == pytest.approx(2.06e6, abs=M)
-    assert bb.capped_buyer_names == ["Barry Callebaut AG"]
+    assert bb.capped_buyer_names == ["Example Chocolate AG"]
     assert bb.available_headroom == pytest.approx(7.00e6, abs=M)
     tiers = compare_concentration_cap_tiers(items, default_receivables, default_terms)
     assert [round(t.final_borrowing_base / 1e6, 2) for t in tiers] == [144.94, 147.00, 147.00]

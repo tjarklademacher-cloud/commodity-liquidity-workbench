@@ -69,3 +69,8 @@ is preserved; a cross-check test shows the new engine equals the existing ledger
   committee report does not include the new sections; legacy Monte Carlo, runway and funding plan still use the
   legacy engine; the new and advanced ledgers are not yet consolidated; mobile layout of the new tabs was not
   checked.
+
+## Product redesign (2026-12-24, branch `feature/professional-product`)
+
+Interface, wording, live feed and default receivables ledger; see PROJECT_CONTEXT.md section 16. No engine default and
+no pinned figure changed. The new measures "out of liquidity" and "cash timing gap" have hand-calculated tests. Tests: 363.

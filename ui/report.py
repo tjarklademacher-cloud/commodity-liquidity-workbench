@@ -10,6 +10,7 @@ from typing import Any
 import plotly.graph_objects as go
 from plotly.offline import get_plotlyjs
 
+from core.data_feed import SYNTHETIC_PRICES, is_synthetic
 from core.schemas import (
     BorrowingBaseResult,
     ContingencyPlan,
@@ -34,14 +35,17 @@ from ui.theme import (
     COLORS,
     FONT_MONO,
     FONT_SANS,
+    FONT_SIZES,
     HOUSE_NAME,
     STATUS,
     DisplayCurrency,
     bridge_label,
     fmt_millions,
     fmt_pct,
+    fmt_shock,
     fmt_signed_millions,
     localize_figure,
+    plotly_config,
     regime_label,
     regime_status,
     using_currency,
@@ -61,7 +65,7 @@ def _table(headers: list[str], rows: list[list[str]], numeric_from: int = 1) -> 
 def _fig(fig: go.Figure, first: bool = False) -> str:
     """Figure markup; plotly.js itself is inlined once in the document head."""
     return localize_figure(fig).to_html(full_html=False, include_plotlyjs=False,
-                                        config={"displaylogo": False, "responsive": True})
+                                        config=plotly_config())
 
 
 def build_report_html(
@@ -78,7 +82,7 @@ def build_report_html(
     explanation: str,
     advanced: dict[str, Any] | None = None,
     comparison: Sequence[Any] | None = None,
-    model_label: str = "Legacy",
+    model_label: str = "Standard",
 ) -> str:
     """Render the report in `currency`. Safe to call from a download-button thread (sets its own currency).
 
@@ -98,41 +102,43 @@ def build_report_html(
             ["Facility limit / drawn", f"{fmt_millions(terms.facility_limit)} / {fmt_millions(terms.drawn_revolver)}"],
             ["Revolver headroom", fmt_millions(bb.available_headroom)],
             ["Margin financing line", fmt_millions(terms.margin_line_limit)],
-            [f"LaR 95%, {mc.horizon_days}-day", fmt_signed_millions(mc.p05_net_buffer)],
+            [f"5th percentile buffer after {mc.horizon_days} days, from today's prices", fmt_signed_millions(mc.p05_net_buffer)],
             ["Squeeze / deficiency breakeven",
              f"{fmt_pct(sweep.upside_squeeze_breakeven_pct) if sweep.upside_squeeze_breakeven_pct is not None else 'none'}"
              f" / {fmt_pct(sweep.downside_deficiency_breakeven_pct) if sweep.downside_deficiency_breakeven_pct is not None else 'none'}"],
-            ["Shortfall within 20 trading days", fmt_pct(runway.prob_breach_within_horizon, 2) + " of paths"],
+            ["Runs short within 20 trading days, from today's prices", fmt_pct(runway.prob_breach_within_horizon, 2) + " of paths"],
         ]
         recon_rows = [[html.escape(bridge_label(w.label)), fmt_millions(w.amount), fmt_millions(w.running_total)]
                       for w in bb.waterfall]
         action_rows = [
             [str(i + 1), html.escape(a.label),
-             fmt_millions(a.required_usd) if a.required_usd is not None else "Not sufficient alone",
+             fmt_millions(a.required_usd) if a.required_usd is not None else "No size closes it",
              "Yes" if a.feasible else "No",
+             "Not tested" if a.covers_daily is None else
+             ("Yes" if a.covers_daily else f"No, short by {fmt_millions(a.daily_gap_left_usd)}"),
              html.escape(a.detail) + (f" Can contribute up to {fmt_millions(a.capacity_usd)}."
                                       if a.capacity_usd is not None and not a.feasible else "")]
             for i, a in enumerate(plan.actions)
         ]
-        trigger_rows = [[f"{t.shock_pct:+.2%}", regime_label(t.regime), html.escape(t.description)]
+        trigger_rows = [[f"{fmt_shock(t.shock_pct, 2)}", regime_label(t.regime), html.escape(t.description)]
                         for t in plan.triggers]
         sections = [
             ("Borrowing base bridge", _fig(build_borrowing_base_waterfall(bb), True)
              + _table(["Line", "Amount", "Running total"], recon_rows)),
             ("Margin-trap stress sweep", _fig(build_stress_sweep_chart(sweep, stress.shock_pct), False)),
-            (f"Monte Carlo liquidity-at-risk ({mc.n_sims:,} paths, {mc.horizon_days}-day)",
+            (f"Simulated buffer after {mc.horizon_days} days, from today's prices ({mc.n_sims:,} paths)",
              _fig(build_mc_distribution_chart(mc), False)
              + _table(["Measure", "Value"], [
-                 ["LaR 95% (5th percentile buffer)", fmt_signed_millions(mc.p05_net_buffer)],
-                 ["LaR 99% (1st percentile buffer)", fmt_signed_millions(mc.p01_net_buffer)],
+                 ["5th percentile buffer", fmt_signed_millions(mc.p05_net_buffer)],
+                 ["1st percentile buffer", fmt_signed_millions(mc.p01_net_buffer)],
                  ["Expected shortfall 95%", fmt_signed_millions(mc.es95_net_buffer)],
-                 ["P(critical squeeze)", fmt_pct(mc.prob_critical, 2)],
+                 [f"Ends in a critical squeeze after {mc.horizon_days} days, from today's prices", fmt_pct(mc.prob_critical, 2)],
              ])),
             ("Liquidity runway, 20 trading days", _fig(build_runway_fan_chart(runway), False)),
             (f"Contingency funding plan: {html.escape(plan.target_label)}",
              f"<p>Net buffer in this scenario {fmt_signed_millions(plan.target_net_buffer)}; "
              f"shortfall to close {fmt_millions(plan.shortfall)}.</p>"
-             + _table(["#", "Action", "Size needed", "Sufficient alone", "Detail"], action_rows, numeric_from=2)
+             + _table(["#", "Action", "Size for the static gap", "Covers the static gap", "Covers the daily peak", "Detail"], action_rows, numeric_from=2)
              + "<h3>Early-warning triggers (parallel moves)</h3>"
              + _table(["Move", "Regime", "Meaning"], trigger_rows, numeric_from=0)),
         ]
@@ -152,7 +158,7 @@ def build_report_html(
         if advanced is not None:
             adv, cf, cfmc, cal, run = (advanced["adv"], advanced["cf"], advanced["cfmc"], advanced["calibration"],
                                        advanced["run"])
-            nlb_shown, regime_shown, verdict_title = adv.net_liquidity_buffer, adv.regime, "Verdict (advanced model)"
+            nlb_shown, regime_shown, verdict_title = adv.net_liquidity_buffer, adv.regime, "Verdict (detailed model)"
             explanation = adv.regime_explanation
             first = int(run.first_shortfall_day[0])
             margin_rows = [
@@ -186,7 +192,7 @@ def build_report_html(
             mc_rows = [
                 ["Paths / horizon / seed", f"{cfmc.n_paths:,} / {cfmc.horizon_days} days / {cfmc.seed}"],
                 ["Method", html.escape(cfmc.method)],
-                ["P(any unfunded day)", fmt_pct(cfmc.prob_any_shortfall, 2)],
+                [f"Has an unfunded day within {cfmc.horizon_days} days, from today's prices", fmt_pct(cfmc.prob_any_shortfall, 2)],
                 ["Liquidity reserve 95% / 99%", f"{fmt_millions(cfmc.reserve_95)} / {fmt_millions(cfmc.reserve_99)}"],
                 ["Lowest liquidity, 5th percentile", fmt_signed_millions(cfmc.min_liquidity_percentiles["p5"])],
             ]
@@ -199,12 +205,12 @@ def build_report_html(
             ]
             days = list(range(cfmc.horizon_days + 1))
             sections[0:0] = [
-                ("Exchange margin, active scenario (advanced model)",
+                ("Exchange margin, active scenario (detailed model)",
                  _fig(build_margin_contribution_chart(adv))
                  + _table(["Measure", "Value"], margin_rows)
                  + _table(["Commodity", "Contracts", "Residual qty", "VM", "IM mult.", "IM required", "Assumption"],
                           line_rows)
-                 + "<h3>Reconciliation from the legacy model</h3>"
+                 + "<h3>Reconciliation from the standard model</h3>"
                  + _table(["Step", "Buffer", "Change"], recon_steps)
                  + "<h3>Sensitivity of the buffer</h3>" + _table(["Change", "Buffer", "Effect"], sens_rows)),
                 ("Daily cash-flow ledger, active scenario", _fig(build_ledger_chart(advanced["ledger_df"], terms), False)
@@ -215,41 +221,43 @@ def build_report_html(
                 ("Data provenance", _table(["Item", "Value"], prov_rows)),
             ]
         sections.append(("Methodology and limitations", "<p>" + " ".join([
-            "Legacy model: instantaneous shock, fractional hedge contracts, baseline initial margin plus a step-up "
+            "Standard model: instantaneous shock, fractional hedge contracts, baseline initial margin plus a step-up "
             "when the largest move reaches the trigger, physical priced at futures.",
-            "Advanced model (when selected): whole contracts with the residual left unhedged, per-contract initial "
+            "Detailed model (when selected): whole contracts with the residual left unhedged, per-contract initial "
             "margin with illustrative default rates that are not current exchange requirements, physical basis and "
             "liquidation discounts as user assumptions, and a daily ledger with funding delays and interest.",
             "Neither model includes intraday calls, cross-margining, collateral substitution, taxes or fees. "
             "Bundled price data is synthetic; backtests on it check internal consistency only.",
         ]) + "</p>"))
         body = "".join(f"<section><h2>{t}</h2>{c}</section>" for t, c in sections)
-        return f"""<!DOCTYPE html>
+    prices = (f"{SYNTHETIC_PRICES}, not market prices." if is_synthetic(market)
+              else f"Prices as of {market.as_of_date} ({html.escape(market.source_label)}).")
+    return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>{html.escape(HOUSE_NAME)}: credit committee liquidity report</title>
 <script type="text/javascript">{get_plotlyjs()}</script>
 <style>
 body {{ font-family: {FONT_SANS}; color: {COLORS['text']}; background: {COLORS['canvas']}; margin: 0; }}
 main {{ max-width: 1080px; margin: 0 auto; padding: 32px 24px 48px; }}
-h1 {{ font-size: 22px; margin: 0 0 4px; }} h2 {{ font-size: 16px; margin: 0 0 12px; }}
-h3 {{ font-size: 14px; margin: 20px 0 8px; }}
-.meta {{ color: {COLORS['muted']}; font-size: 12px; margin-bottom: 20px; }}
+h1 {{ font-size: {FONT_SIZES['heading']}px; margin: 0 0 4px; }} h2 {{ font-size: {FONT_SIZES['title']}px; margin: 0 0 12px; }}
+h3 {{ font-size: {FONT_SIZES['body']}px; margin: 20px 0 8px; }}
+.meta {{ color: {COLORS['muted']}; font-size: {FONT_SIZES['small']}px; margin-bottom: 20px; }}
 section {{ background: #fff; border: 1px solid {COLORS['border']}; border-radius: 6px; padding: 20px;
   margin-bottom: 16px; }}
 .verdict {{ border-left: 3px solid {color}; }}
-.badge {{ display: inline-block; color: {color}; background: {bg}; font-weight: 600; font-size: 12px;
+.badge {{ display: inline-block; color: {color}; background: {bg}; font-weight: 600; font-size: {FONT_SIZES['small']}px;
   padding: 2px 8px; border-radius: 4px; margin-left: 8px; }}
-.big {{ font-family: {FONT_MONO}; font-size: 30px; }}
-table {{ border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }}
+.big {{ font-family: {FONT_MONO}; font-size: {FONT_SIZES['figure']}px; }}
+table {{ border-collapse: collapse; width: 100%; font-size: {FONT_SIZES['body']}px; margin-top: 8px; }}
 th, td {{ text-align: left; padding: 6px 8px; border-bottom: 1px solid {COLORS['grid']}; vertical-align: top; }}
 th {{ background: {COLORS['sidebar']}; font-weight: 600; }}
 td.num, th.num {{ text-align: right; font-family: {FONT_MONO}; font-variant-numeric: tabular-nums; }}
-p {{ font-size: 13px; line-height: 1.55; }}
-footer {{ color: {COLORS['muted']}; font-size: 12px; line-height: 1.5; }}
+p {{ font-size: {FONT_SIZES['body']}px; line-height: 1.55; }}
+footer {{ color: {COLORS['muted']}; font-size: {FONT_SIZES['small']}px; line-height: 1.5; }}
 </style></head><body><main>
 <h1>{html.escape(HOUSE_NAME)}: liquidity and borrowing base report</h1>
-<div class="meta">Prepared {generated} with the Commodity Liquidity Workbench. Prices as of {market.as_of_date}
-({html.escape(market.source_label)}). Scenario: {html.escape(scenario)}.{html.escape(fx_note)}</div>
+<div class="meta">Prepared {generated} with the Commodity Liquidity Workbench. {prices}
+Scenario: {html.escape(scenario)}.{html.escape(fx_note)}</div>
 <section class="verdict"><h2>{verdict_title}<span class="badge">{regime_label(regime_shown)}</span></h2>
 <div class="big">{fmt_signed_millions(nlb_shown)}</div>
 <p>{html.escape(explanation)}</p>{_table(["Measure", "Value"], verdict_rows)}</section>

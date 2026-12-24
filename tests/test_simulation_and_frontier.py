@@ -277,3 +277,48 @@ def test_fetch_ttf_validates_vendor_data():
     assert len(out) == len(s)
     dates, px, filled = align_to_engine_calendar(out.drop(out.index[5]))
     assert filled == 1 and px[5] == px[4]
+
+
+def test_out_of_liquidity_and_timing_gap_by_hand():
+    """Minimum cash 0. Five paths, two days. Undrawn credit = available liquidity minus cash.
+    Path 1: cash -3 with liquidity 20: credit 23 is there but late        -> timing gap of 3
+    Path 2: cash -8 with liquidity -8: nothing left to draw               -> out of liquidity
+    Path 3: day 1 timing gap of 5 (liquidity 10), day 2 liquidity -2      -> both, on different days
+    Path 4: cash 4, never short                                           -> neither
+    Path 5: cash -1 with liquidity 9 on both days                         -> timing gap of 1
+    Out of liquidity: 2 of 5. Timing gap: 3 of 5. Timing gap only: 2 of 5. Any breach: 4 of 5.
+    Liquidity survival: day 1 loses path 2 (4/5), day 2 also path 3 (3/5)."""
+    liq = np.array([[30, 20, 25], [30, -8, 5], [30, 10, -2], [30, 28, 26], [30, 9, 9]], dtype=float)
+    cash = np.array([[5, -3, 5], [5, -8, 5], [5, -5, -2], [5, 4, 4], [5, -1, -1]], dtype=float)
+    run = _fake_run(liq, np.maximum(0.0, -cash))
+    run.ledger["cash"] = cash
+    m = compute_metrics(run, 0.75)
+    assert m.prob_breach == pytest.approx(0.8)
+    assert m.prob_out_of_liquidity == pytest.approx(0.4)
+    assert m.prob_timing_gap == pytest.approx(0.6)
+    assert m.prob_timing_gap_only == pytest.approx(0.4)
+    assert m.liquidity_survival_curve == pytest.approx([0.8, 0.6])
+    assert m.timing_gap_p95 == pytest.approx(4.6)     # sorted gaps 0, 0, 1, 3, 5; position 3.8 -> 3 + 0.8 x 2
+
+
+def test_default_book_breach_is_mostly_a_one_day_delay(prices, market):
+    """The reviewed case: 500 paths, seed 31, 30 days, every buyer 14 to 104 days late as in the book of that
+    review. The old measure is unchanged; the new ones explain it."""
+    from core.schemas import ReceivableItem
+    from core.treasury_analytics import timing_gap_remedies
+
+    late = (18, 24, 32, 41, 14, 21, 37, 104)
+    book = [ReceivableItem.model_validate({**r.model_dump(), "days_past_due": d, "due_in_days": None})
+            for r, d in zip(DEFAULT_RECEIVABLES, late)]
+
+    model = calibrate_return_model(prices, "gaussian")
+    args = (DEFAULT_INVENTORY_POSITIONS, book, market.snapshot, FacilityTerms(),
+            default_margin_settings(), TreasurySettings(horizon_days=30), model)
+    m = run_book_monte_carlo(*args, n_paths=500, seed=31).metrics
+    assert m.prob_breach == pytest.approx(0.352)
+    assert m.prob_out_of_liquidity == pytest.approx(0.002)
+    assert 0.3 < m.prob_timing_gap <= m.prob_breach
+    rem = timing_gap_remedies(*args, n_paths=500, seed=31)
+    assert rem.base == m.prob_timing_gap
+    assert rem.day_earlier < 0.02
+    assert rem.cushion_usd > 0 and rem.cushion_result <= rem.target

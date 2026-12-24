@@ -150,14 +150,16 @@ def test_clean_sorts_and_dedupes(sample_prices):
     assert len(cleaned) == 260
 
 
-def test_live_failure_falls_back_to_sample(monkeypatch):
+def test_live_failure_falls_back_to_sample(monkeypatch, caplog):
     def boom(*args, **kwargs):
         raise ConnectionError("simulated offline")
 
     monkeypatch.setattr(data_feed.yf, "download", boom)
-    result = load_live_market_data()
+    with caplog.at_level("WARNING", logger="workbench.data"):
+        result = load_live_market_data()
     assert result.used_fallback
-    assert "simulated offline" in result.status_message
+    assert result.status_message == "Live prices are unavailable. Using sample prices."
+    assert "simulated offline" in caplog.text          # the technical reason goes to the log only
     assert result.snapshot["GC=F"].spot_price == pytest.approx(2710.0)
 
 
@@ -165,7 +167,7 @@ def test_live_empty_frame_falls_back(monkeypatch):
     monkeypatch.setattr(data_feed.yf, "download", lambda *a, **k: pd.DataFrame())
     result = load_live_market_data()
     assert result.used_fallback
-    assert "empty" in result.status_message
+    assert set(result.failed_tickers) == set(REQUIRED_TICKERS)
 
 
 def test_live_multiindex_success(monkeypatch, sample_prices):
@@ -179,11 +181,73 @@ def test_live_multiindex_success(monkeypatch, sample_prices):
     assert result.snapshot["CC=F"].spot_price == pytest.approx(8150.0)
 
 
-def test_live_missing_ticker_falls_back(monkeypatch, sample_prices):
-    raw = sample_prices.drop(columns=["LBR=F"])
-    monkeypatch.setattr(data_feed.yf, "download", lambda *a, **k: raw)
+def _yahoo(frames, calls=None):
+    """Stand-in for yf.download: `frames` maps a symbol to its daily closes; unknown symbols come back empty."""
+    def download(tickers, **kwargs):
+        symbols = [tickers] if isinstance(tickers, str) else list(tickers)
+        if calls is not None:
+            calls.append(tuple(symbols))
+        found = {("Close", t): frames[t] for t in symbols if t in frames}
+        if not found:
+            return pd.DataFrame()
+        out = pd.concat(found, axis=1)
+        out.columns = pd.MultiIndex.from_tuples(out.columns, names=["Price", "Ticker"])
+        return out
+    return download
+
+
+def _live_frames(sample_prices):
+    dates = pd.bdate_range(end="2026-12-24", periods=len(sample_prices))
+    return {t: pd.Series(sample_prices[t].to_numpy() * 1.1, index=dates) for t in REQUIRED_TICKERS}
+
+
+def test_short_ticker_is_retried_alone_once(monkeypatch, sample_prices):
+    frames = _live_frames(sample_prices)
+    full, calls = frames["CC=F"], []
+    fake = _yahoo(frames, calls)
+
+    def flaky(tickers, **kwargs):
+        frames["CC=F"] = full if isinstance(tickers, str) else full.tail(1)
+        return fake(tickers, **kwargs)
+
+    monkeypatch.setattr(data_feed.yf, "download", flaky)
     result = load_live_market_data()
-    assert result.used_fallback
+    assert calls == [tuple(REQUIRED_TICKERS), ("CC=F",)]
+    assert result.failed_tickers == [] and result.ticker_sources["CC=F"] == "Live, front month"
+
+
+def test_broken_front_month_uses_the_matching_listed_contract(monkeypatch, sample_prices):
+    """One daily cocoa row, as Yahoo returns today. The first listed contract is 3% away and must be refused."""
+    frames = _live_frames(sample_prices)
+    full = frames["CC=F"]
+    frames["CC=F"] = full.tail(1)
+    first, second, _ = data_feed.next_contracts("CC=F", pd.Timestamp.now())
+    frames[first[0]], frames[second[0]] = full * 1.03, full
+    monkeypatch.setattr(data_feed.yf, "download", _yahoo(frames))
+    result = load_live_market_data()
+    assert result.failed_tickers == []
+    assert result.ticker_sources["CC=F"] == f"Live, {second[1]} contract"
+    assert result.snapshot["CC=F"].spot_price == pytest.approx(float(full.iloc[-1]))
+
+
+def test_one_failed_commodity_is_marked_and_the_others_stay_live(monkeypatch, sample_prices):
+    frames = _live_frames(sample_prices)
+    del frames["CC=F"], frames["KC=F"]
+    monkeypatch.setattr(data_feed.yf, "download", _yahoo(frames))
+    result = load_live_market_data()
+    assert result.failed_tickers == ["CC=F", "KC=F"] and not result.used_fallback
+    assert result.status_message == "Live cocoa and coffee prices are unavailable. Using sample prices."
+    assert result.source_label == "Live Yahoo Finance, except synthetic sample prices for cocoa and coffee"
+    assert result.ticker_sources["CC=F"] == "Synthetic sample" and result.ticker_sources["GC=F"] == "Live, front month"
+    assert result.snapshot["CC=F"].spot_price == pytest.approx(8150.0)
+    assert result.snapshot["KC=F"].spot_price == pytest.approx(2.75)       # cents are converted exactly once
+    assert result.snapshot["GC=F"].spot_price == pytest.approx(2710.0 * 1.1)
+
+
+def test_next_contracts_follow_the_delivery_cycle():
+    got = data_feed.next_contracts("CC=F", pd.Timestamp("2026-12-24"))
+    assert [s for s, _ in got] == ["CCZ26.NYB", "CCH27.NYB", "CCK27.NYB"]
+    assert got[1][1] == "March 2027"
 
 
 def test_sample_loader_regenerates_missing_csv(tmp_path):

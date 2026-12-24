@@ -22,7 +22,7 @@ def _fixed_point_residual(bb_inv: float, amounts, cap: float, bb: float) -> floa
 
 
 def test_aging_exclusion(baseline_bb):
-    art = next(r for r in baseline_bb.receivable_items if r.buyer_name == "Artisanal Roasters Co.")
+    art = next(r for r in baseline_bb.receivable_items if r.buyer_name == "Example Specialty Roasters")
     assert not art.is_aging_eligible
     assert art.final_eligible == 0.0
     assert art.pre_cap_eligible == 0.0
@@ -31,10 +31,10 @@ def test_aging_exclusion(baseline_bb):
 
 def test_ig_and_non_ig_advance_rates(baseline_bb):
     rates = {r.buyer_name: r.ar_advance_rate for r in baseline_bb.receivable_items}
-    assert rates["Barry Callebaut AG"] == 0.85
-    assert rates["Olam Food Ingredients"] == 0.85
-    assert rates["West Coast Lumber Supply"] == 0.75
-    assert rates["Midwest Copper Fabricators"] == 0.75
+    assert rates["Example Chocolate AG"] == 0.85
+    assert rates["Example Food Ingredients"] == 0.85
+    assert rates["Example Lumber Supply"] == 0.75
+    assert rates["Example Copper Works"] == 0.75
 
 
 def test_ar_aggregates(baseline_bb):
@@ -48,7 +48,7 @@ def test_default_cap_checkpoint(baseline_bb):
     assert baseline_bb.final_borrowing_base == pytest.approx(114.12e6, abs=M)
     assert baseline_bb.cap_dollar_limit == pytest.approx(17.12e6, abs=M)
     assert baseline_bb.concentration_cutback_dollars == pytest.approx(5.29e6, abs=M)
-    assert baseline_bb.capped_buyer_names == ["Barry Callebaut AG", "Cargill Cocoa & Chocolate"]
+    assert baseline_bb.capped_buyer_names == ["Example Chocolate AG", "Example Cocoa Traders"]
     assert baseline_bb.solver_iterations == 2
     assert not baseline_bb.solver_used_closed_form
     assert baseline_bb.solver_residual < 0.01
@@ -58,8 +58,8 @@ def test_default_cap_checkpoint(baseline_bb):
 @pytest.mark.parametrize(
     ("cap", "bb", "limit", "cutback", "capped"),
     [
-        (0.15, 114.12e6, 17.12e6, 5.29e6, ["Barry Callebaut AG", "Cargill Cocoa & Chocolate"]),
-        (0.175, 118.98e6, 20.82e6, 0.43e6, ["Barry Callebaut AG"]),
+        (0.15, 114.12e6, 17.12e6, 5.29e6, ["Example Chocolate AG", "Example Cocoa Traders"]),
+        (0.175, 118.98e6, 20.82e6, 0.43e6, ["Example Chocolate AG"]),
         (0.20, 119.41e6, 23.88e6, 0.0, []),
     ],
 )

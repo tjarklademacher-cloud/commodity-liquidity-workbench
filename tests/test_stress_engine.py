@@ -175,6 +175,6 @@ def test_certificate_exports(market, positions, receivables, terms, baseline_bb)
     assert float(lookup[("borrowing_base", "final_borrowing_base")]) == pytest.approx(114.12e6, abs=M)
     assert lookup[("active_stress", "regime")] == "CRITICAL_SQUEEZE"
     payload = json.loads(build_bb_certificate_json(baseline_bb, stress, market))
-    assert payload["certificate"]["valuation_date"] == "2026-11-20"
+    assert payload["certificate"]["valuation_date"] == "not applicable"      # synthetic prices have no market date
     assert payload["active_stress"]["net_liquidity_buffer"] == pytest.approx(-1.22e6, abs=M)
     assert len(payload["receivables"]) == 6

@@ -1,28 +1,29 @@
-# Visual tokens mirror ui/theme.py (COLORS, FONT_SANS, FONT_MONO). Change both together.
+# Visual tokens mirror ui/theme.py (COLORS, RADIUS, FONT_SANS). Change both together. Inter is the web fallback;
+# ui/theme.py puts the system font (SF Pro on Apple devices) first.
 [theme]
 base = "light"
-primaryColor = "#1B4965"
-backgroundColor = "#F4F6FA"
+primaryColor = "#0071E3"
+backgroundColor = "#F5F5F7"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#0F172A"
-linkColor = "#2C6E91"
-borderColor = "#E3E8EF"
-dataframeBorderColor = "#E3E8EF"
-dataframeHeaderBackgroundColor = "#F0F2F5"
+textColor = "#1D1D1F"
+linkColor = "#0071E3"
+borderColor = "#E5E5EA"
+dataframeBorderColor = "#E5E5EA"
+dataframeHeaderBackgroundColor = "#F5F5F7"
 showWidgetBorder = true
-baseRadius = "10px"
-buttonRadius = "8px"
+baseRadius = "12px"
+buttonRadius = "full"
 baseFontSize = 14
 font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
 codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap, monospace"
-headingFontWeights = 650
+headingFontWeights = 700
 headingFontSizes = ["1.375rem", "1.125rem", "1rem", "0.9375rem", "0.875rem", "0.8125rem"]
-chartCategoricalColors = ["#9B8018", "#AA5C35", "#386A52", "#6D4A3C", "#3E2C23", "#7C8DA6", "#1B4965"]
+chartCategoricalColors = ["#9B8018", "#AA5C35", "#386A52", "#6D4A3C", "#3E2C23", "#7C8DA6", "#0071E3"]
 
 [theme.sidebar]
-backgroundColor = "#EEF2F7"
-secondaryBackgroundColor = "#FFFFFF"
-borderColor = "#E3E8EF"
+backgroundColor = "#FBFBFD"
+secondaryBackgroundColor = "#F2F2F5"
+borderColor = "#E5E5EA"
 
 [server]
 headless = true
@@ -30,7 +31,7 @@ runOnSave = false
 
 [client]
 showErrorDetails = "type"
-toolbarMode = "auto"
+toolbarMode = "viewer"
 
 [browser]
 gatherUsageStats = false
