@@ -15,6 +15,7 @@ from ui.cache import (
     cached_sample_market,
     cached_scenario_suite,
     market_data_status,
+    retry_live_market,
     model_inputs_json,
 )
 
@@ -74,11 +75,11 @@ def test_cached_live_market_falls_back_offline(monkeypatch):
         raise TimeoutError("simulated timeout")
 
     monkeypatch.setattr(data_feed.yf, "download", offline)
-    cached_live_market.clear()
+    retry_live_market()
     result = cached_live_market("1y", True)
-    cached_live_market.clear()
+    retry_live_market()
     assert result.used_fallback
-    assert "simulated timeout" in result.status_message
+    assert result.status_message == "Live prices are unavailable. Using sample prices."
     assert market_data_status(result)[1] == "caution"
     assert result.snapshot["GC=F"].spot_price == pytest.approx(2710.0)
 
@@ -102,3 +103,27 @@ def test_cached_sample_market_is_bundled():
     result = cached_sample_market(True)
     assert not result.used_fallback
     assert result.as_of_date == "2026-11-20"
+
+
+def test_failed_live_load_is_kept_for_a_minute_and_a_good_one_for_fifteen(monkeypatch, sample_prices):
+    """A failure never enters the 15-minute cache, and the retry button asks again at once."""
+    from ui import cache
+
+    calls = []
+    good = pd.DataFrame(sample_prices.to_numpy(), index=sample_prices.index, columns=pd.MultiIndex.from_product(
+        [["Close"], list(sample_prices.columns)], names=["Price", "Ticker"]))
+
+    def download(*args, **kwargs):
+        calls.append(1)
+        return pd.DataFrame() if len(calls) == 1 else good
+
+    monkeypatch.setattr(data_feed.yf, "download", download)
+    retry_live_market()
+    assert cached_live_market("1y", True).used_fallback
+    assert cached_live_market("1y", True).used_fallback and len(calls) == 1     # no request per slider move
+    cache._live_attempt.clear()                                                # what happens after 60 seconds
+    assert not cached_live_market("1y", True).used_fallback
+    cache._live_attempt.clear()
+    assert not cached_live_market("1y", True).used_fallback and len(calls) == 2
+    retry_live_market()
+    assert cache.LIVE_RETRY_SECONDS == 60 and cache.LIVE_TTL_SECONDS == 900

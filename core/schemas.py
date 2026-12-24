@@ -67,6 +67,9 @@ class MarketLoadResult(BaseModel):
     as_of_date: str
     used_fallback: bool = False
     status_message: str = ""
+    # Per commodity where the prices come from, and which ones could not be loaded live (live source only).
+    ticker_sources: dict[str, str] = Field(default_factory=dict)
+    failed_tickers: list[str] = Field(default_factory=list)
 
 
 class InventoryPosition(BaseModel):

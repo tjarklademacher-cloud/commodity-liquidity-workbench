@@ -286,6 +286,8 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 }}
 [class*="st-key-panel_"] [data-testid="stPlotlyChart"] {{ margin-bottom: -6px; }}
 .st-key-panel_intro {{ padding: 14px 22px; }}
+.st-key-feed_notice {{ background: {STATUS["caution"][1]}; border-radius: {RADIUS["card"]}px; padding: 8px 8px 8px 16px;
+  color: {STATUS["caution"][0]}; font-weight: 500; }}
 
 /* Phones: the 17 x 17 heatmap has no room for cell values; colour, contour and hover carry them. */
 @media (max-width: 640px) {{ [class*="st-key-chart_heatmap"] .heatmap-label {{ display: none; }} }}

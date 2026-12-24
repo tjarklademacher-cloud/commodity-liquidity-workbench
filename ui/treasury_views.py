@@ -5,6 +5,7 @@ widget state (keys prefixed `tr_`, `cr_`, `cs_`), calls cached engines and rende
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -103,7 +104,7 @@ def treasury_settings() -> TreasurySettings:
         "turnover_pct": float(ss["tr_turnover"]) / 100, "basis_vol": float(ss["tr_basis_vol"]) / 100,
         "extra_line_limit": float(ss["tr_extra_line_m"]) * 1e6, "emergency_limit": float(ss["tr_emergency_m"]) * 1e6,
         "lgd": float(ss["cr_lgd"]), "insurance_coverage": float(ss["cr_insurance"]),
-        "ewma_lambda": float(ss["tr_lambda"]),
+        "ewma_lambda": float(ss["tr_lambda"]), "start_date": ss.get("_engine_start", "2026-11-20"),
     })
 
 
@@ -553,7 +554,8 @@ def render_case_study_tab() -> None:
         with st.spinner("Fetching observed TTF prices"):
             observed = cached_ttf_2022()
     except Exception as exc:  # noqa: BLE001 - any vendor failure means no case study, never synthetic data
-        st.info(f"Observed TTF data could not be loaded ({type(exc).__name__}). The case study needs the observed "
+        logging.getLogger("workbench.data").warning("TTF history failed: %s", exc)
+        st.info("Observed TTF data could not be loaded. The case study needs the observed "
                 "series and does not substitute synthetic prices. Try again later or use a connection with internet "
                 "access.")
         return

@@ -71,6 +71,7 @@ from core.treasury_analytics import (
 )
 
 LIVE_TTL_SECONDS = 900
+LIVE_RETRY_SECONDS = 60
 HISTORY_TTL_SECONDS = 86_400
 
 
@@ -78,10 +79,36 @@ def _winsor(winsorize: bool) -> float | None:
     return 5.0 if winsorize else None
 
 
-@st.cache_data(ttl=LIVE_TTL_SECONDS, show_spinner=False)
-def cached_live_market(period: str, winsorize: bool) -> MarketLoadResult:
-    """Live Yahoo Finance load (falls back to the bundled sample internally); refreshed every 15 minutes."""
+class _IncompleteLive(Exception):
+    """Raised inside the 15-minute cache so that an incomplete live load is never stored there."""
+
+
+@st.cache_data(ttl=LIVE_RETRY_SECONDS, show_spinner=False)
+def _live_attempt(period: str, winsorize: bool) -> MarketLoadResult:
     return load_live_market_data(period=period, winsorize_sigma=_winsor(winsorize))
+
+
+@st.cache_data(ttl=LIVE_TTL_SECONDS, show_spinner=False)
+def _live_complete(period: str, winsorize: bool) -> MarketLoadResult:
+    result = _live_attempt(period, winsorize)
+    if result.failed_tickers:
+        raise _IncompleteLive
+    return result
+
+
+def cached_live_market(period: str, winsorize: bool) -> MarketLoadResult:
+    """Live load. A complete result is kept for 15 minutes; a failed or partial one only for a minute, so that
+    moving a slider does not wait for Yahoo each time and a recovery is still picked up quickly."""
+    try:
+        return _live_complete(period, winsorize)
+    except _IncompleteLive:
+        return _live_attempt(period, winsorize)
+
+
+def retry_live_market() -> None:
+    """Forget the last live load, so that the next run asks Yahoo again."""
+    _live_attempt.clear()
+    _live_complete.clear()
 
 
 @st.cache_data(show_spinner=False)
@@ -237,6 +264,8 @@ def market_data_status(market: MarketLoadResult) -> tuple[str, str]:
     """
     if market.used_fallback:
         return f"{SYNTHETIC_PRICES} (live prices unavailable)", "caution"
+    if market.failed_tickers:
+        return f"Live prices, sample prices for {len(market.failed_tickers)} of {len(market.snapshot)}", "caution"
     if market.source_label.startswith("Live"):
         return "Live market data", "neutral"
     if market.source_label.startswith("Custom"):

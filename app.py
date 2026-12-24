@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import logging
 import time
 
 import pandas as pd
@@ -22,6 +23,7 @@ from core.borrowing_base import calculate_borrowing_base, compare_concentration_
 from core.cashflow_engine import deterministic_paths, ledger_frame, run_cashflow_ledger
 from core.market_calibration import percentile_interval
 from core.scenario_comparison import compare_scenarios, encode_share_token
+from core.cashflow_engine import REFERENCE_START
 from core.data_feed import DEFAULT_SAMPLE_CSV_PATH, file_stamp, is_synthetic
 from core.haircuts import compute_portfolio_inventory
 from core.schemas import (
@@ -94,6 +96,7 @@ from ui.cache import (
     cached_sample_market,
     cached_scenario_suite,
     market_data_status,
+    retry_live_market,
     model_inputs_json,
 )
 from ui.charts import (
@@ -331,6 +334,13 @@ def _live_refresh_timer() -> None:
         st.rerun(scope="app")
 
 
+def render_feed_notice(market: MarketLoadResult) -> None:
+    """One plain sentence and a retry button; the technical reason is in the log."""
+    with st.container(key="feed_notice", horizontal=True, vertical_alignment="center"):
+        st.markdown(f"<div>{market.status_message}</div>", unsafe_allow_html=True, width="stretch")
+        st.button("Try again", key="live_retry_btn", on_click=retry_live_market)
+
+
 def sidebar_market_feed() -> MarketLoadResult:
     side_section("Market data")
     mode = st.sidebar.radio("Price source", [FEED_SAMPLE, FEED_FACTOR, FEED_LIVE, FEED_UPLOAD], key="feed_mode",
@@ -484,6 +494,8 @@ def main() -> None:
     advanced = model_mode == MODEL_ADVANCED
     terms = sidebar_facility_terms()
     market = sidebar_market_feed()
+    # The daily engine counts business days from the price date; synthetic prices keep the fixed reference day.
+    st.session_state["_engine_start"] = REFERENCE_START if is_synthetic(market) else market.as_of_date
     ccy_code = st.session_state["report_ccy"]
     fx_rate, fx_source, fx_date = cached_fx_rate(ccy_code)
     currency = DisplayCurrency(code=ccy_code, symbol=CURRENCY_SYMBOLS[ccy_code], usd_per_unit=fx_rate,
@@ -497,22 +509,23 @@ def main() -> None:
     header = st.container()
     # Five sections; each one with several views has its own row of sub-tabs.
     tab_overview, sec_collateral, sec_stress, sec_treasury, sec_plan = st.tabs(
-        ["Overview", "Collateral", "Stress", "Treasury", "Plan"])
+        ["Overview", "Collateral", "Stress", "Treasury", "Plan"], key="tabs_main")
     with sec_collateral:
-        tab_cert, tab_inv, tab_ar = st.tabs(["Borrowing base", "Inventory", "Receivables"])
+        tab_cert, tab_inv, tab_ar = st.tabs(["Borrowing base", "Inventory", "Receivables"], key="tabs_collateral")
     with sec_stress:
         tab_stress, tab_heat, tab_mc, tab_replay, tab_case = st.tabs(
-            ["Stress sweep", "Scenario heatmap", "Monte Carlo", "Replays", "Case study 2022"])
+            ["Stress sweep", "Scenario heatmap", "Monte Carlo", "Replays", "Case study 2022"], key="tabs_stress")
     with sec_treasury:
-        tab_treasury, tab_credit = st.tabs(["Daily cash", "Credit"])
+        tab_treasury, tab_credit = st.tabs(["Daily cash", "Credit"], key="tabs_treasury")
     with sec_plan:
-        tab_plan, tab_hedge = st.tabs(["Funding plan", "Hedging"])
+        tab_plan, tab_hedge = st.tabs(["Funding plan", "Hedging"], key="tabs_plan")
     nonce = ss.editor_nonce
 
     with tab_inv:
         section_head("Physical inventory and hedge book",
                      "Edit physical and hedged quantities. Calculated columns and every other view update on edit.")
-        positions, inv_errors, inv_edited = inventory_editor(ss["inventory_df"], market.snapshot, nonce)
+        positions, inv_errors, inv_edited = inventory_editor(
+            ss["inventory_df"], market.snapshot, nonce, price_sources=market.ticker_sources)
         ss["inventory_edited_df"] = inv_edited
         for msg in inv_errors:
             st.warning(msg)
@@ -651,6 +664,8 @@ def main() -> None:
     )
 
     with header:
+        if market.failed_tickers:
+            render_feed_notice(market)
         render_header(
             [
                 ("Model", MODEL_LABELS[model_mode]),
@@ -1340,7 +1355,8 @@ def main() -> None:
                     crisis = cached_crisis_replay(*inputs, replay_choice, bool(ss["winsorize"]))
             except Exception as exc:  # noqa: BLE001 - network or data failure must not break the page
                 crisis = None
-                st.info(f"Historical prices for this episode could not be loaded ({type(exc).__name__}). "
+                logging.getLogger("workbench.data").warning("Episode prices failed: %s", exc)
+                st.info(f"Historical prices for this episode could not be loaded. "
                         "This replay needs internet access to Yahoo Finance; the other views are unaffected.")
             if crisis is not None:
                 missing = [COMMODITY_SPECS[t].name for t in crisis.missing_tickers]

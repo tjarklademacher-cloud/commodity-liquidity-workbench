@@ -60,6 +60,7 @@ class TreasurySettings(BaseModel):
     revolver_rate: float = Field(default=0.0, ge=0.0, le=0.5)
     commitment_fee: float = Field(default=0.0, ge=0.0, le=0.05)
     drawdown_delay_days: int = Field(default=1, ge=0, le=10)
+    start_date: str = Field(default="2026-11-20", pattern=r"^\d{4}-\d{2}-\d{2}$")     # day 0 of the calendar
     redetermination_days: int = Field(default=1, ge=1, le=20)
     cure_grace_days: int = Field(default=2, ge=0, le=20)
     sweep_surplus: bool = True
@@ -194,13 +195,13 @@ def _with_pct_margin(cfg: TreasuryConfig, f0: Mapping[str, float], ts: TreasuryS
 
 
 def scenario_market(positions: Sequence[InventoryPosition], snapshot: Mapping[str, MarketQuote],
-                    ts: TreasurySettings, shocks: Mapping[str, float], start: str = "2026-11-20") -> MarketPaths:
+                    ts: TreasurySettings, shocks: Mapping[str, float]) -> MarketPaths:
     """Deterministic path: futures move linearly to the shock over `ramp_days`, then stay flat; volatility
     follows max(EWMA of the path, opening vol scaled up linearly to `vol_multiplier`); basis moves to
     `basis_shock` over the same ramp. Scenario values, not forecasts."""
     tick = [p.ticker for p in positions]
     h = ts.horizon_days
-    dates = business_dates(start, h)
+    dates = business_dates(ts.start_date, h)
     f0 = np.array([snapshot[t].spot_price for t in tick])
     sh = np.array([shocks.get(t, 0.0) for t in tick])
     frac = np.minimum(1.0, np.arange(h + 1) / ts.ramp_days)[:, None]
@@ -294,7 +295,7 @@ def run_book_monte_carlo(positions, receivables, snapshot, terms, margin, ts: Tr
     f0 = np.array([snapshot[t].spot_price for t in tick])
     front = price_paths(f0, rets, model.return_type)
     front = np.maximum(front, 0.0)
-    dates = business_dates("2026-11-20", h)
+    dates = business_dates(ts.start_date, h)
     vol0 = np.array([snapshot[t].realized_vol_30d for t in tick])
     basis = None
     if ts.basis_vol > 0 or ts.basis_shock != 0:

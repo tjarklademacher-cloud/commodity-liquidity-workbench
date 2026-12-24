@@ -28,7 +28,7 @@ from core.stress_engine import build_bb_certificate_csv, build_bb_certificate_js
 from ui.theme import AUTHOR, COLORS, HOUSE_NAME, RUNWAY_SOURCES, RUNWAY_USES, STATUS, fmt_millions, fmt_pct
 
 INVENTORY_EDITABLE = ["Physical Qty", "Hedged Qty"]
-INVENTORY_CALC = ["Spot", "30d Vol", "Hedge %", "Adv Rate", "GMV", "Eligible", "Contracts"]
+INVENTORY_CALC = ["Spot", "30d Vol", "Hedge %", "Adv Rate", "GMV", "Eligible", "Contracts", "Price Source"]
 AR_COLUMNS = ["Buyer Name", "Commodity", "Gross Amount ($)", "Due In Days", "Days Past Due", "Investment Grade"]
 
 
@@ -444,11 +444,14 @@ def inventory_editor(
     snapshot: Mapping[str, MarketQuote],
     nonce: int,
     specs: Mapping[str, CommoditySpec] = COMMODITY_SPECS,
+    price_sources: Mapping[str, str] | None = None,
 ) -> tuple[list[InventoryPosition], list[str], pd.DataFrame]:
     """Validated fixed-row inventory editor; returns positions, validation errors and the edited frame."""
     key = f"inv_editor_{nonce}"
     pending = _apply_pending_edits(baseline_df, key)
-    display_df = pd.concat([baseline_df, _inventory_calc_columns(pending, snapshot, specs)], axis=1)
+    calc = _inventory_calc_columns(pending, snapshot, specs)
+    calc["Price Source"] = [(price_sources or {}).get(t, "Active price source") for t in baseline_df["Ticker"]]
+    display_df = pd.concat([baseline_df, calc], axis=1)
     edited = st.data_editor(
         display_df,
         key=key,
@@ -465,6 +468,7 @@ def inventory_editor(
             "Adv Rate": st.column_config.NumberColumn("Advance rate", format="%.3f%%"),
             "GMV": st.column_config.NumberColumn("Market value (USD)", format="dollar"),
             "Eligible": st.column_config.NumberColumn("Eligible (USD)", format="dollar"),
+            "Price Source": st.column_config.TextColumn("Price source"),
             "Contracts": st.column_config.NumberColumn(
                 "Contracts", format="%d", help=contract_rounding_text(pending, specs)),
         },

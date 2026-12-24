@@ -363,3 +363,43 @@ def test_overview_has_one_headline_and_labelled_probabilities(app):
     for vague in ("Probability of a breach", "P(critical squeeze)", "P(breach)", "LaR 95%", "Sufficient alone"):
         assert vague not in text, vague
     assert "Covers the static gap" in text and "Daily peak still short by" in text
+
+
+def _tab_ids(at):
+    """Identity of every tab row: the browser keeps the open tab while this stays the same."""
+    out = []
+
+    def walk(node):
+        proto = getattr(node, "proto", None)
+        if type(node).__name__ == "Block" and proto is not None and proto.WhichOneof("type") == "tab_container":
+            out.append(proto.id)
+        for child in getattr(node, "children", {}).values():
+            walk(child)
+
+    walk(at.main)
+    return out
+
+
+def test_tabs_keep_their_identity_and_live_failure_is_one_sentence(monkeypatch):
+    """The reviewer lost the open tab when the live feed failed. Offline here: every request raises."""
+    from core import data_feed
+    from ui.cache import retry_live_market
+
+    def offline(*args, **kwargs):
+        raise ValueError("simulated: too few prices")
+
+    monkeypatch.setattr(data_feed.yf, "download", offline)
+    retry_live_market()
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    before = _tab_ids(at)
+    assert len(before) == 5 and all(before) and len(set(before)) == 5
+    at.radio(key="feed_mode").set_value("Live (Yahoo Finance)").run()
+    assert not at.exception and _tab_ids(at) == before
+    text = " ".join(m.value for m in at.markdown)
+    assert "Live prices are unavailable. Using sample prices." in text
+    assert "ValueError" not in text and "too few prices" not in text
+    at.button(key="live_retry_btn").click().run()
+    assert not at.exception and _tab_ids(at) == before
+    at.slider(key="parallel_shock").set_value(-0.05).run()
+    assert _tab_ids(at) == before
+    retry_live_market()
