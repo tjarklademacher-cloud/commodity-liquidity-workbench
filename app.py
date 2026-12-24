@@ -88,7 +88,7 @@ def main() -> None:
     # Five sections right under the scenario bar; each one with several views has its own row of sub-tabs. The full
     # headline belongs to Overview, the others carry it as one line so their content starts near the top.
     tab_overview, sec_collateral, sec_stress, sec_treasury, sec_plan = st.tabs(
-        ["Overview", "Collateral", "Stress", "Treasury", "Plan"], key="tabs_main")
+        ["Overview", "Collateral", "Stress", "Treasury", "Plan"], key="tabs_main", on_change="rerun")
     with tab_overview:
         views.view_overview(view)
     sections = (
@@ -96,7 +96,8 @@ def main() -> None:
                                              ("Inventory", views.view_inventory),
                                              ("Receivables", views.view_receivables))),
         (sec_stress, "tabs_stress", (("Stress sweep", views.view_stress_sweep),
-                                     ("Scenario heatmap", views.view_heatmap), ("Monte Carlo", views.view_monte_carlo),
+                                     ("Scenario heatmap", views.view_heatmap),
+                                     ("Comparison", views.view_comparison), ("Monte Carlo", views.view_monte_carlo),
                                      ("Replays", views.view_replays), ("Case study 2022", views.view_case_study))),
         (sec_treasury, "tabs_treasury", (("Daily cash", views.view_daily_cash), ("Credit", views.view_credit))),
         (sec_plan, "tabs_plan", (("Funding plan", views.view_funding_plan), ("Hedging", views.view_hedging))),
@@ -104,7 +105,7 @@ def main() -> None:
     for section, key, leaves in sections:
         with section:
             render_summary_strip(view.active_nlb, view.active_regime, view.scenario)
-            tabs = st.tabs([label for label, _ in leaves], key=key)
+            tabs = st.tabs([label for label, _ in leaves], key=key, on_change="rerun")
         for tab, (_, draw) in zip(tabs, leaves):
             with tab:
                 draw(view)

@@ -396,6 +396,11 @@ def day_by_day_reason(ts: TreasurySettings) -> str:
             f"{draw} and posts initial margin on whole contracts, so its figures differ.")
 
 
+def _open_daily_cash() -> None:
+    ss = st.session_state
+    ss["tabs_main"], ss["tabs_treasury"] = "Treasury", "Daily cash"
+
+
 def render_overview_projection(positions, receivables, snapshot, terms, margin, prices_df, inputs, shocks) -> None:
     ss = _ss()
     ts = treasury_settings()
@@ -417,6 +422,7 @@ def render_overview_projection(positions, receivables, snapshot, terms, margin, 
              "value": fmt_pct(mc.metrics.prob_out_of_liquidity, 1),
              "context": f"Share of {mc.n_paths:,} simulated paths where cash plus undrawn credit falls below zero"},
         ])
+        st.button("Open daily cash", key="goto_treasury", on_click=_open_daily_cash, icon=":material/arrow_forward:")
 
 
 def render_credit_tab(inputs, positions, receivables, snapshot, terms, margin, prices_df, shocks) -> None:

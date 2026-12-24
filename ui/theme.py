@@ -288,7 +288,7 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 [class*="st-key-panel_"] [data-testid="stPlotlyChart"] {{ margin-bottom: -6px; }}
 /* Jumping to a panel or tabbing into it must not hide its title behind the two sticky bars. */
 [class*="st-key-panel_"], [data-testid="stExpander"] {{ scroll-margin-top: {STICKY_TABS + 60}px; }}
-.st-key-hint {{ background: {c["accent_soft"]}; border-radius: {r["control"]}px; padding: 4px 8px 4px 16px; }}
+.st-key-hint {{ flex-wrap: nowrap; background: {c["accent_soft"]}; border-radius: {r["control"]}px; padding: 4px 8px 4px 16px; }}
 .hint-text {{ font-size: 13px; color: {c["text"]}; line-height: 1.45; }}
 .summary-strip {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13px; padding: 0 4px; }}
 .summary-strip b {{ font-size: 17px; letter-spacing: -0.02em; color: {c["text"]}; }}
@@ -481,6 +481,11 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 .kpi .status {{ display: inline-block; font-size: 11px; font-weight: 600; padding: 3px 10px;
   border-radius: 999px; white-space: nowrap; flex-shrink: 0; }}
 
+.step-head {{ display: flex; gap: 12px; align-items: flex-start; margin: 14px 4px 10px 4px; }}
+.step-head .n {{ flex: none; width: 26px; height: 26px; border-radius: 50%; background: {c["text"]}; color: #FFFFFF;
+  font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; margin-top: 1px; }}
+[data-testid="stApp"] .step-head h2 {{ font-size: 20px; font-weight: 700; padding: 0; margin: 0; line-height: 1.4; }}
+.step-head .answer {{ font-size: 14px; color: {c["text_secondary"]}; line-height: 1.5; }}
 .section-head {{ margin: 0 0 12px 0; }}
 .section-head .title {{ font-size: 17px; font-weight: 650; color: {c["text"]}; line-height: 1.3;
   letter-spacing: -0.02em; }}

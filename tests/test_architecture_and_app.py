@@ -162,7 +162,7 @@ def app() -> AppTest:
 # Five sections, each followed by its own views (depth first).
 TAB_LABELS = ["Overview",
               "Collateral", "Borrowing base", "Inventory", "Receivables",
-              "Stress", "Stress sweep", "Scenario heatmap", "Monte Carlo", "Replays", "Case study 2022",
+              "Stress", "Stress sweep", "Scenario heatmap", "Comparison", "Monte Carlo", "Replays", "Case study 2022",
               "Treasury", "Daily cash", "Credit",
               "Plan", "Funding plan", "Hedging"]
 

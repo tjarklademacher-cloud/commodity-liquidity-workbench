@@ -446,9 +446,9 @@ def margin_kpis(adv: AdvancedScenarioResult) -> list[dict[str, Any]]:
                     f"released {fmt_millions(adv.im_released)}"},
         {"label": "Margin cash need", "value": fmt_millions(adv.margin_cash_need),
          "context": "Variation margin paid plus additional initial margin"},
-        {"label": "Margin line draw", "value": fmt_millions(adv.margin_line_draw),
-         "context": f"Capacity {fmt_millions(adv.margin_line_capacity)}, eligible need "
-                    f"{fmt_millions(adv.margin_line_eligible_need)}"},
+        *([{"label": "Margin line draw", "value": fmt_millions(adv.margin_line_draw),
+            "context": f"Capacity {fmt_millions(adv.margin_line_capacity)}, eligible need "
+                       f"{fmt_millions(adv.margin_line_eligible_need)}"}] if adv.margin_line_capacity > 0 else []),
         {"label": "Funded from cash", "value": fmt_millions(adv.margin_funded_from_cash),
          "context": "Margin cash need not covered by the line; met from cash and revolver headroom"},
     ]

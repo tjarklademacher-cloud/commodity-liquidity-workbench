@@ -199,6 +199,13 @@ def section_head(title: str, subtitle: str = "") -> None:
                 unsafe_allow_html=True)
 
 
+def step_head(number: int, question: str, answer: str = "") -> None:
+    """One step of the Overview story: a question and, if there is one, its answer in a sentence."""
+    sub = f'<div class="answer">{html.escape(answer)}</div>' if answer else ""
+    st.markdown(f'<div class="step-head"><span class="n">{number}</span><div><h2>{html.escape(question)}</h2>{sub}'
+                '</div></div>', unsafe_allow_html=True)
+
+
 def provenance_note(text: str) -> None:
     st.markdown(f'<div class="provenance">{html.escape(text)}</div>', unsafe_allow_html=True)
 
@@ -247,15 +254,18 @@ sidebar, interest and carry due within the chosen horizon. Below zero the desk c
 **Who uses it.** Treasury, trading and risk teams at a physical merchant deciding how much cash, margin
 funding and facility headroom to hold, and when to act. Lenders and credit committees use the same view.
 
-**Overview.** Net liquidity buffer across parallel shocks, a briefing on where the risk sits, and the
-eligible collateral mix.
+**Overview.** Three questions: can we pay in this scenario, at which price move does the book break, and what
+fixes it. A last block repeats the scenario day by day.
 
-**Borrowing base, Inventory, Receivables.** The lender view: volatility- and hedge-adjusted
+**Borrowing base, Inventory, Receivables.** The lender view and the eligible collateral mix: volatility- and hedge-adjusted
 haircuts, receivable aging and advance rates, and a single-buyer cap solved as a fixed point. CSV and
 JSON certificate export.
 
 **Stress sweep.** Parallel shocks from -20% to +20%: where margin calls exhaust liquidity and where
-the base falls below the drawn balance.
+the base falls below the drawn balance, with a briefing on where the risk sits.
+
+**Comparison.** Baseline, active scenario and a saved alternative side by side, and which input moves the
+buffer most.
 
 **Scenario heatmap.** Metals and softs shocked independently on a 17 x 17 grid.
 

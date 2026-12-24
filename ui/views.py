@@ -81,6 +81,7 @@ from ui.components import (
     render_verdict,
     section_head,
     solver_audit_rows,
+    step_head,
     stress_methodology_expander,
 )
 from ui.theme import (
@@ -285,23 +286,55 @@ def risk_drivers_panel(v: View) -> None:
         render_steps_table(v.sensitivities)
 
 
+def _open_tab(section: str, key: str = "", leaf: str = "") -> None:
+    ss = st.session_state
+    ss["tabs_main"] = section
+    if key:
+        ss[key] = leaf
+
+
+def breakeven_sentence(v: View) -> str:
+    """Where the book breaks, in words."""
+    up = (f"If every price rises by {fmt_pct(v.be_up)}, cash runs out" if v.be_up is not None
+          else "No parallel rise up to +20% exhausts the cash")
+    down = (f"if every price falls by {fmt_pct(abs(v.be_down))}, the collateral no longer covers the loan"
+            if v.be_down is not None else "no parallel fall down to -20% leaves the loan uncovered")
+    return f"{up}; {down}."
+
+
 def view_overview(v: View) -> None:
+    """Three steps: can we pay, when does it break, what fixes it. Daily figures follow in their own block."""
     render_intro()
+    step_head(1, "Can we pay?")
     render_headline(v)
-    headline_cards(v)
+
+    step_head(2, "When does it break?", breakeven_sentence(v))
     chart(build_buffer_profile_chart(v.view_sweep, None if v.is_custom else v.parallel_shock), "chart_profile",
           "Net liquidity buffer across parallel price shocks",
           "Same percentage shock to every commodity. Shading: green healthy, amber margin trap or BB "
           "deficiency, red critical squeeze." + v.engine_note)
-    briefing_panel(v)
+
+    plan = v.active_plan
+    static_gap, daily_gap = plan.shortfall > 0, (plan.daily_peak_usd or 0.0) > 0
+    if static_gap or daily_gap:
+        step_head(3, "What fixes it?", "The three best single actions for this scenario, each checked against the "
+                                       "static gap and against the day-by-day projection.")
+        with panel("top_actions"):
+            render_action_list(plan.actions[:3], plan.daily_draw_delay_days)
+            st.button("Open the funding plan", key="goto_plan", on_click=_open_tab,
+                      args=("Plan", "tabs_plan", "Funding plan"), icon=":material/arrow_forward:")
+    else:
+        step_head(3, "What fixes it?", "Nothing to fix: this scenario leaves no static gap and no unfunded day.")
+        st.button("Open the funding plan", key="goto_plan", on_click=_open_tab,
+                  args=("Plan", "tabs_plan", "Funding plan"), icon=":material/arrow_forward:")
+
     render_overview_projection(v.positions, v.receivables, v.market.snapshot, v.terms, v.margin_settings,
                                v.market.prices_df, v.inputs, v.stress.shocks_map)
+
+
+def view_comparison(v: View) -> None:
     comparison_panel(v)
-    col_mix, col_drv = st.columns([1, 1.5], gap="medium")
-    with col_mix:
-        collateral_mix_panel(v)
-    with col_drv:
-        risk_drivers_panel(v)
+    risk_drivers_panel(v)
 
 
 def view_daily_cash(v: View) -> None:
@@ -362,6 +395,7 @@ def view_receivables(v: View) -> None:
 
 
 def view_stress_sweep(v: View) -> None:
+    headline_cards(v)
     with st.expander("Exchange margin assumptions" + ("" if v.advanced else " (advanced model)")):
         st.caption("Per-commodity initial margin, contract rounding, margin stress and the margin line." + _in_use(v))
         render_margin_settings(st.session_state.editor_nonce)
@@ -435,6 +469,7 @@ def view_stress_sweep(v: View) -> None:
                         ("Net liquidity buffer", f"<b>{fmt_signed_millions(v.stress.net_liquidity_buffer)}</b>", False),
                     ]
                 )
+    briefing_panel(v)
     with st.expander("Full 41-point sweep table"):
         sweep_df = v.view_sweep.to_dataframe()
         view = pd.DataFrame({
@@ -582,8 +617,8 @@ def view_funding_plan(v: View) -> None:
              "context": daily_peak_text(v.plan)},
             {"label": "Smallest action that covers both",
              "value": both_size, "context": both_context},
-            {"label": "Margin financing line", "value": fmt_millions(v.terms.margin_line_limit),
-             "context": "Set in the sidebar; funds margin calls only"},
+            *([{"label": "Margin financing line", "value": fmt_millions(v.terms.margin_line_limit),
+                "context": "Set in the sidebar; funds margin calls only"}] if v.terms.margin_line_limit > 0 else []),
         ]
     )
     with panel("cfp_actions"):
@@ -774,20 +809,24 @@ def view_borrowing_base(v: View) -> None:
             covenant_audit_rows(v.bb)
             st.write("")
             certificate_download_buttons(v.bb, v.stress, v.market)
-    with panel("recon"):
-        section_head("Reconciliation ledger", "Each step reconciles to the final base within $0.000001.")
-        kinds = {"absolute": "Gross", "relative": "Adjustment", "total": "Subtotal"}
-        recon = pd.DataFrame(
-            [{"Line": bridge_label(w.label), "Type": "Total" if i == len(v.bb.waterfall) - 1 else kinds[w.measure],
-              "Amount": w.amount / money_divisor(), "Running total": w.running_total / money_divisor()}
-             for i, w in enumerate(v.bb.waterfall)]
-        )
-        styled = recon.style.apply(
-            lambda r: ["font-weight: 600" if r["Type"] in ("Subtotal", "Total") else "" for _ in r], axis=1
-        ).format({"Amount": "{:,.2f}", "Running total": "{:,.2f}"})
-        st.dataframe(styled, width="stretch", hide_index=True,
-                     column_config={"Amount": f"Amount ({money_unit()})",
-                                    "Running total": f"Running total ({money_unit()})"})
+    col_mix, col_recon = st.columns([1, 1.35], gap="medium")
+    with col_mix:
+        collateral_mix_panel(v)
+    with col_recon:
+        with panel("recon"):
+            section_head("Reconciliation ledger", "Each step reconciles to the final base within $0.000001.")
+            kinds = {"absolute": "Gross", "relative": "Adjustment", "total": "Subtotal"}
+            recon = pd.DataFrame(
+                [{"Line": bridge_label(w.label), "Type": "Total" if i == len(v.bb.waterfall) - 1 else kinds[w.measure],
+                  "Amount": w.amount / money_divisor(), "Running total": w.running_total / money_divisor()}
+                 for i, w in enumerate(v.bb.waterfall)]
+            )
+            styled = recon.style.apply(
+                lambda r: ["font-weight: 600" if r["Type"] in ("Subtotal", "Total") else "" for _ in r], axis=1
+            ).format({"Amount": "{:,.2f}", "Running total": "{:,.2f}"})
+            st.dataframe(styled, width="stretch", hide_index=True,
+                         column_config={"Amount": f"Amount ({money_unit()})",
+                                        "Running total": f"Running total ({money_unit()})"})
 
 
 def view_heatmap(v: View) -> None:

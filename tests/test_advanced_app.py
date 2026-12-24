@@ -23,7 +23,7 @@ from core.schemas import (
 
 ROOT = Path(__file__).resolve().parent.parent
 TABS = ["Overview", "Collateral", "Borrowing base", "Inventory", "Receivables",
-        "Stress", "Stress sweep", "Scenario heatmap", "Monte Carlo", "Replays", "Case study 2022",
+        "Stress", "Stress sweep", "Scenario heatmap", "Comparison", "Monte Carlo", "Replays", "Case study 2022",
         "Treasury", "Daily cash", "Credit", "Plan", "Funding plan", "Hedging"]
 
 

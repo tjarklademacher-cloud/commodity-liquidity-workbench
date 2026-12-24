@@ -71,3 +71,18 @@ def test_full_headline_on_overview_and_one_line_elsewhere(app):
     strips = [m for m in text if 'class="summary-strip"' in m]
     assert len(strips) == 4
     assert all("$1.79M" in s and "Critical squeeze" in s and "Parallel +14%" in s for s in strips)
+
+
+def test_overview_is_three_steps_and_links_to_the_plan(app):
+    text = " ".join(m.value for m in app.markdown)
+    order = [text.index(q) for q in ("Can we pay?", "When does it break?", "What fixes it?", "And day by day?")]
+    assert order == sorted(order)
+    assert "If every price rises by 12.09%" in text and "falls by 12.72%" in text
+    app.button(key="goto_plan").click().run()
+    assert app.session_state["tabs_main"] == "Plan" and app.session_state["tabs_plan"] == "Funding plan"
+
+
+def test_unused_margin_line_shows_no_zero_card(app):
+    assert "Margin financing<" not in " ".join(m.value for m in app.markdown)
+    app.number_input(key="margin_line_m").set_value(2.0).run()
+    assert "Margin financing<" in " ".join(m.value for m in app.markdown)
