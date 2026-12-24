@@ -240,10 +240,10 @@ def test_app_cap_tier_and_preset(app):
     assert len(app.exception) == 0
     assert "Cap tier <b>20.0%</b>" in " ".join(m.value for m in app.markdown)
     app.selectbox(key="preset_name").set_value("West Africa Cocoa Spike (+30% CC, +5% Others)").run()
-    app.button(key="apply_preset_btn").click().run()
     assert len(app.exception) == 0
     assert app.session_state["override_enabled"] is True
     assert app.session_state["shock_CC=F"] == 30
+    app.button(key="open_settings").click().run()
     app.button(key="reset_btn").click().run()
     assert len(app.exception) == 0
     assert app.session_state["active_regime"] == LiquidityRegime.CRITICAL_SQUEEZE
@@ -258,7 +258,8 @@ def test_app_inventory_edit_flows_downstream(app):
     }
     app.slider(key="parallel_shock").set_value(0).run()
     assert len(app.exception) == 0
-    edited = app.session_state["inventory_edited_df"]
+    from ui.state import apply_edits
+    edited = apply_edits(app.session_state["inventory_df"], app.session_state[f"inv_editor_{nonce}"])
     assert float(edited.loc[3, "Physical Qty"]) == 0.0
 
 
@@ -332,7 +333,9 @@ def test_app_margin_line_moves_default_out_of_squeeze(app):
 
 
 def test_app_reporting_currency_and_funding_plan(app):
+    app.button(key="open_settings").click().run()
     app.selectbox(key="report_ccy").set_value("EUR").run()
+    app.run()
     assert len(app.exception) == 0
     text = " ".join(m.value for m in app.markdown)
     assert "\u20ac" in text and "Currency" in text
@@ -393,7 +396,9 @@ def test_tabs_keep_their_identity_and_live_failure_is_one_sentence(monkeypatch):
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
     before = _tab_ids(at)
     assert len(before) == 5 and all(before) and len(set(before)) == 5
+    at.button(key="open_settings").click().run()
     at.radio(key="feed_mode").set_value("Live (Yahoo Finance)").run()
+    at.run()
     assert not at.exception and _tab_ids(at) == before
     text = " ".join(m.value for m in at.markdown)
     assert "Live prices are unavailable. Using sample prices." in text

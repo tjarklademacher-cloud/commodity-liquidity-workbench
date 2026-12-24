@@ -25,7 +25,19 @@ from core.schemas import (
     StressScenarioResult,
 )
 from core.stress_engine import build_bb_certificate_csv, build_bb_certificate_json
-from ui.theme import AUTHOR, COLORS, HOUSE_NAME, RUNWAY_SOURCES, RUNWAY_USES, STATUS, fmt_millions, fmt_pct
+from ui.state import apply_edits
+from ui.theme import (
+    AUTHOR,
+    COLORS,
+    HOUSE_NAME,
+    RUNWAY_SOURCES,
+    RUNWAY_USES,
+    STATUS,
+    fmt_millions,
+    fmt_pct,
+    regime_label,
+    regime_status,
+)
 
 INVENTORY_EDITABLE = ["Physical Qty", "Hedged Qty"]
 INVENTORY_CALC = ["Spot", "30d Vol", "Hedge %", "Adv Rate", "GMV", "Eligible", "Contracts", "Price Source"]
@@ -85,18 +97,28 @@ def _status_badge(text: str, status: str, css_class: str = "badge") -> str:
     return f'<span class="{css_class}" style="color:{color};background:{bg};">{html.escape(text)}</span>'
 
 
-def render_header(meta: Sequence[tuple[str, str]], data_status: tuple[str, str]) -> None:
-    """Slim application header: title left, active model context as quiet text right."""
+def render_header(data_status: tuple[str, str]) -> None:
+    """Page title and where the prices come from."""
     status_label, status = data_status
     dot_color = STATUS[status][0] if status != "neutral" else COLORS["accent"]
-    items = [f'<span><span class="dot" style="background:{dot_color};"></span><b>{html.escape(status_label)}</b></span>']
-    items += [f"<span>{html.escape(k)} <b>{html.escape(v)}</b></span>" for k, v in meta]
     st.markdown(
-        '<div class="app-header"><div class="brand"><div class="title">Commodity Liquidity Workbench</div>'
-        f'<div class="subtitle">{html.escape(HOUSE_NAME)} (illustrative book)</div></div>'
-        f'<div class="meta">{"".join(items)}</div></div>',
-        unsafe_allow_html=True,
-    )
+        '<div class="app-header"><div class="title">Commodity Liquidity Workbench</div>'
+        f'<div class="chip"><span class="dot" style="background:{dot_color};"></span>{html.escape(status_label)}</div>'
+        "</div>", unsafe_allow_html=True)
+
+
+def render_regime_pill(slot: Any, regime: Any) -> None:
+    """Regime of the active scenario, shown in the scenario bar."""
+    color, bg = STATUS[regime_status(regime)]
+    slot.markdown(f'<div class="regime-pill" role="status" style="color:{color};background-color:{bg};">'
+                  f"{html.escape(regime_label(regime))}</div>", unsafe_allow_html=True)
+
+
+def render_footer(meta: Sequence[tuple[str, str]]) -> None:
+    items = "".join(f"<span>{html.escape(k)} <b>{html.escape(v)}</b></span>" for k, v in meta)
+    st.markdown(f'<div class="page-footer"><div class="meta">{items}</div><div>{html.escape(HOUSE_NAME)} is an '
+                'illustrative book; positions, receivables and facility terms are not real.</div></div>',
+                unsafe_allow_html=True)
 
 
 def _kpi_html(card: dict[str, Any]) -> str:
@@ -194,7 +216,7 @@ def render_intro() -> None:
             section_head(
                 "Start here",
                 "Can a fully hedged commodity merchant still run out of cash? The bars above show the answer for "
-                "an illustrative book. Move the parallel price shock in the sidebar to test it, open Stress for the "
+                "an illustrative book. Move the price shock above to test it, open Stress for the "
                 "moves where the book runs short, or Plan for the actions that close the gap.",
             )
         with col_btn:
@@ -280,8 +302,8 @@ def regime_explanation_text(stress: StressScenarioResult) -> str:
 
 
 def render_author_panel() -> None:
-    """Compact 'built by' block for the bottom of the sidebar."""
-    st.sidebar.markdown(
+    """Compact 'built by' block for the bottom of the settings drawer."""
+    st.markdown(
         f'<div class="side-section">About</div><div class="author"><div class="name">{html.escape(AUTHOR["name"])}'
         f'</div><div>{html.escape(AUTHOR["bio"])}</div><div style="margin-top:6px;">'
         f'<a href="{AUTHOR["github"]}" target="_blank">GitHub</a> · '
@@ -370,22 +392,6 @@ def render_audit_rows(rows: Sequence[tuple[str, str, bool]]) -> None:
     st.markdown(f"<div>{body}</div>", unsafe_allow_html=True)
 
 
-def _apply_pending_edits(base_df: pd.DataFrame, editor_key: str) -> pd.DataFrame:
-    """Overlay the editor's pending cell edits so calculated columns reflect them this run."""
-    df = base_df.copy()
-    state = st.session_state.get(editor_key)
-    if not isinstance(state, Mapping):
-        return df
-    for row, changes in dict(state.get("edited_rows", {})).items():
-        idx = int(row)
-        if idx >= len(df):
-            continue
-        for col, val in dict(changes).items():
-            if col in INVENTORY_EDITABLE:
-                df.loc[df.index[idx], col] = pd.to_numeric(val, errors="coerce") if val is not None else float("nan")
-    return df
-
-
 def _inventory_calc_columns(
     qty_df: pd.DataFrame, snapshot: Mapping[str, MarketQuote], specs: Mapping[str, CommoditySpec]
 ) -> pd.DataFrame:
@@ -445,14 +451,14 @@ def inventory_editor(
     nonce: int,
     specs: Mapping[str, CommoditySpec] = COMMODITY_SPECS,
     price_sources: Mapping[str, str] | None = None,
-) -> tuple[list[InventoryPosition], list[str], pd.DataFrame]:
-    """Validated fixed-row inventory editor; returns positions, validation errors and the edited frame."""
+) -> None:
+    """Fixed-row inventory editor. Values are read back through `parse_inventory`."""
     key = f"inv_editor_{nonce}"
-    pending = _apply_pending_edits(baseline_df, key)
+    pending = apply_edits(baseline_df, st.session_state.get(key) or {})
     calc = _inventory_calc_columns(pending, snapshot, specs)
     calc["Price Source"] = [(price_sources or {}).get(t, "Active price source") for t in baseline_df["Ticker"]]
     display_df = pd.concat([baseline_df, calc], axis=1)
-    edited = st.data_editor(
+    st.data_editor(
         display_df,
         key=key,
         width="stretch",
@@ -473,6 +479,10 @@ def inventory_editor(
                 "Contracts", format="%d", help=contract_rounding_text(pending, specs)),
         },
     )
+
+
+def parse_inventory(edited: pd.DataFrame, baseline_df: pd.DataFrame) -> tuple[list[InventoryPosition], list[str]]:
+    """Validate the inventory frame; an invalid row falls back to its baseline quantities and is reported."""
     positions: list[InventoryPosition] = []
     errors: list[str] = []
     base_lookup = {p.ticker: p for p in DEFAULT_INVENTORY_POSITIONS}
@@ -496,12 +506,12 @@ def inventory_editor(
                 )
             except ValidationError:
                 positions.append(base_lookup[ticker])
-    return positions, errors, edited.loc[:, list(baseline_df.columns)]
+    return positions, errors
 
 
-def receivables_editor(baseline_df: pd.DataFrame, nonce: int) -> tuple[list[ReceivableItem], list[str], pd.DataFrame]:
-    """Validated dynamic-row AR ledger editor; invalid or incomplete rows are excluded and reported."""
-    edited = st.data_editor(
+def receivables_editor(baseline_df: pd.DataFrame, nonce: int) -> None:
+    """Dynamic-row receivables editor. Values are read back through `parse_receivables`."""
+    st.data_editor(
         baseline_df,
         key=f"ar_editor_{nonce}",
         width="stretch",
@@ -519,6 +529,10 @@ def receivables_editor(baseline_df: pd.DataFrame, nonce: int) -> tuple[list[Rece
             "Investment Grade": st.column_config.CheckboxColumn("Investment grade", default=False),
         },
     )
+
+
+def parse_receivables(edited: pd.DataFrame) -> tuple[list[ReceivableItem], list[str]]:
+    """Validate the receivables frame; invalid or incomplete rows are excluded and reported."""
     items: list[ReceivableItem] = []
     errors: list[str] = []
     for n, (_, row) in enumerate(edited.iterrows(), start=1):
@@ -542,7 +556,7 @@ def receivables_editor(baseline_df: pd.DataFrame, nonce: int) -> tuple[list[Rece
             first = exc.errors()[0]
             field = ".".join(str(x) for x in first["loc"])
             errors.append(f"Row {n} ({values['Buyer Name'] or 'unnamed'}): {field}: {first['msg']}. Row excluded.")
-    return items, errors, edited
+    return items, errors
 
 
 def certificate_download_buttons(

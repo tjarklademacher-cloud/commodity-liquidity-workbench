@@ -47,6 +47,7 @@ from core.schemas import (
     ReceivableItem,
 )
 from ui.components import AR_COLUMNS, render_audit_rows
+from ui.state import commit_pending_edits, current_frame
 from ui.theme import fmt_millions, fmt_pct, fmt_signed_millions, money_divisor, money_unit, regime_label
 
 MODEL_LEGACY = "legacy"
@@ -162,18 +163,11 @@ def reset_advanced_state(ss: Any) -> None:
         ss.pop(key, None)
 
 
-def commit_pending_edits(ss: Any) -> None:
-    """Make the current editor contents canonical (used before any callback that bumps the editor nonce)."""
-    for edited, canonical in (("inventory_edited_df", "inventory_df"), ("receivables_edited_df", "receivables_df"),
-                              ("margin_edited_df", "margin_df"), ("basis_edited_df", "basis_df")):
-        if edited in ss:
-            ss[canonical] = ss[edited].copy()
-
-
 # ---- Callbacks --------------------------------------------------------------------------------------------
 
 def _set_shocks(ss: Any, shocks: Mapping[str, float]) -> None:
     values = [int(round(float(shocks.get(t, 0.0)) * 100)) for t in REQUIRED_TICKERS]
+    ss["preset_name"] = None
     if len(set(values)) == 1 and -20 <= values[0] <= 20:
         ss["override_enabled"] = False
         ss["parallel_shock"] = values[0]
@@ -220,10 +214,9 @@ def clear_alternative() -> None:
 
 # ---- Editors ----------------------------------------------------------------------------------------------
 
-def margin_editor(baseline_df: pd.DataFrame, nonce: int) -> tuple[dict[str, MarginProfile], dict[str, float],
-                                                                    list[str], pd.DataFrame]:
-    """Validated fixed-row margin profile editor. Edited IM figures are marked as user assumptions."""
-    edited = st.data_editor(
+def draw_margin_editor(baseline_df: pd.DataFrame, nonce: int) -> None:
+    """Fixed-row margin profile editor. Values are read back through `margin_from_state`."""
+    st.data_editor(
         baseline_df, key=f"margin_editor_{nonce}", width="stretch", num_rows="fixed", hide_index=True,
         disabled=["Ticker", "Commodity", "Source", "Source date"],
         column_config={
@@ -236,6 +229,10 @@ def margin_editor(baseline_df: pd.DataFrame, nonce: int) -> tuple[dict[str, Marg
                                                                   max_value=10.0, step=0.05, format="%.2f"),
         },
     )
+
+
+def parse_margin(edited: pd.DataFrame) -> tuple[dict[str, MarginProfile], dict[str, float], list[str]]:
+    """Validate the margin frame. Edited IM figures are marked as user assumptions."""
     defaults = default_margin_settings().profiles
     profiles: dict[str, MarginProfile] = {}
     multipliers: dict[str, float] = {}
@@ -264,13 +261,12 @@ def margin_editor(baseline_df: pd.DataFrame, nonce: int) -> tuple[dict[str, Marg
             errors.append(f"{COMMODITY_SPECS[t].name} stress IM multiplier must be between 0 and 10. Using 1.0.")
             mult = 1.0
         multipliers[t] = float(mult)
-    return profiles, multipliers, errors, edited.loc[:, MARGIN_COLUMNS]
+    return profiles, multipliers, errors
 
 
-def basis_editor(baseline_df: pd.DataFrame, nonce: int) -> tuple[dict[str, BasisAssumption], dict[str, float],
-                                                                   dict[str, float], list[str], pd.DataFrame]:
-    """Validated fixed-row basis editor (percent of the futures price)."""
-    edited = st.data_editor(
+def draw_basis_editor(baseline_df: pd.DataFrame, nonce: int) -> None:
+    """Fixed-row basis editor (percent of the futures price)."""
+    st.data_editor(
         baseline_df, key=f"basis_editor_{nonce}", width="stretch", num_rows="fixed", hide_index=True,
         disabled=["Ticker", "Commodity"],
         column_config={
@@ -282,6 +278,10 @@ def basis_editor(baseline_df: pd.DataFrame, nonce: int) -> tuple[dict[str, Basis
                                                                       format="%.2f%%"),
         },
     )
+
+
+def parse_basis(edited: pd.DataFrame) -> tuple[dict[str, BasisAssumption], dict[str, float], dict[str, float],
+                                                 list[str]]:
     basis: dict[str, BasisAssumption] = {}
     shocks: dict[str, float] = {}
     discounts: dict[str, float] = {}
@@ -304,12 +304,12 @@ def basis_editor(baseline_df: pd.DataFrame, nonce: int) -> tuple[dict[str, Basis
             errors.append(f"{name} liquidation discount must be between 0% and 50%. Using 0%.")
             disc = 0.0
         shocks[t], discounts[t] = shock, disc
-    return basis, shocks, discounts, errors, edited.loc[:, BASIS_COLUMNS]
+    return basis, shocks, discounts, errors
 
 
 # ---- Settings panels --------------------------------------------------------------------------------------
 
-def render_margin_settings(nonce: int) -> tuple[MarginSettings, dict[str, float], list[str]]:
+def render_margin_settings(nonce: int) -> None:
     ss = st.session_state
     c1, c2, c3 = st.columns(3, gap="medium")
     with c1:
@@ -334,32 +334,38 @@ def render_margin_settings(nonce: int) -> tuple[MarginSettings, dict[str, float]
         st.selectbox("Margin stress preset (illustrative)", list(MARGIN_PRESETS), key="margin_preset")
     with p2:
         st.button("Apply margin preset", on_click=apply_margin_preset, width="stretch", key="apply_margin_preset_btn")
-    profiles, multipliers, errors, edited = margin_editor(ss["margin_df"], nonce)
-    ss["margin_edited_df"] = edited
+    draw_margin_editor(ss["margin_df"], nonce)
     st.caption("Default IM figures are illustrative (a fixed share of contract notional at the synthetic sample "
                "price). They are not current exchange requirements. Edited rows become user inputs.")
+
+
+def margin_from_state() -> tuple[MarginSettings, dict[str, float], list[str]]:
+    """Margin settings, stress multipliers and validation messages from the current inputs."""
+    ss = st.session_state
+    profiles, multipliers, errors = parse_margin(current_frame("margin_df", "margin_editor"))
     settings = MarginSettings(profiles=profiles, contract_policy=ss["contract_policy"], im_mode=ss["im_mode"],
                               release_excess_im=bool(ss["release_excess_im"]))
     return settings, multipliers, errors
 
 
-def render_basis_settings(nonce: int) -> tuple[dict[str, BasisAssumption], dict[str, float], dict[str, float],
-                                               list[str]]:
+def basis_from_state() -> tuple[dict[str, BasisAssumption], dict[str, float], dict[str, float], list[str]]:
+    return parse_basis(current_frame("basis_df", "basis_editor"))
+
+
+def render_basis_settings(nonce: int) -> None:
     ss = st.session_state
     p1, p2 = st.columns([3, 1], gap="medium", vertical_alignment="bottom")
     with p1:
         st.selectbox("Basis scenario preset (illustrative)", list(BASIS_PRESETS), key="basis_preset")
     with p2:
         st.button("Apply basis preset", on_click=apply_basis_preset, width="stretch", key="apply_basis_preset_btn")
-    basis, shocks, discounts, errors, edited = basis_editor(ss["basis_df"], nonce)
-    ss["basis_edited_df"] = edited
+    draw_basis_editor(ss["basis_df"], nonce)
     st.caption("Basis = physical price minus futures price, as a percent of futures. Opening basis prices the "
                "inventory; the basis shock moves physical independently of futures; the liquidation discount "
                "applies to collateral value only. All values are user assumptions, not observed basis.")
-    return basis, shocks, discounts, errors
 
 
-def render_cashflow_settings(receivables: Sequence[ReceivableItem]) -> tuple[CashflowSettings, list[str]]:
+def render_cashflow_settings(receivables: Sequence[ReceivableItem]) -> None:
     ss = st.session_state
     names = sorted({r.buyer_name for r in receivables})
     ss["cf_noncollected"] = [n for n in ss.get("cf_noncollected", []) if n in names]
@@ -389,13 +395,18 @@ def render_cashflow_settings(receivables: Sequence[ReceivableItem]) -> tuple[Cas
         st.checkbox("Sweep surplus cash to the revolver", key="cf_sweep")
     with c7:
         st.number_input("Margin line reduction from day", 1, 60, step=1, key="cf_ml_cut_day")
+
+
+def cashflow_from_state(receivables: Sequence[ReceivableItem]) -> tuple[CashflowSettings, list[str]]:
+    ss = st.session_state
+    names = {r.buyer_name for r in receivables}
     payload = {
         "horizon_days": int(ss["cf_horizon"]), "ramp_days": int(ss["cf_ramp"]),
         "revolver_rate": float(ss["cf_rev_rate"]) / 100, "margin_line_rate": float(ss["cf_ml_rate"]) / 100,
         "day_count": int(ss["cf_day_count"]), "revolver_delay_days": int(ss["cf_rev_delay"]),
         "margin_line_delay_days": int(ss["cf_ml_delay"]), "cure_grace_days": int(ss["cf_cure_grace"]),
         "invoice_terms_days": int(ss["cf_invoice_terms"]), "overdue_collection_delay_days": int(ss["cf_overdue_delay"]),
-        "noncollected_buyers": list(ss["cf_noncollected"]), "repay_margin_line_from_receipts": bool(ss["cf_repay_ml"]),
+        "noncollected_buyers": [n for n in ss["cf_noncollected"] if n in names], "repay_margin_line_from_receipts": bool(ss["cf_repay_ml"]),
         "sweep_surplus_to_revolver": bool(ss["cf_sweep"]), "minimum_cash": float(ss["cf_min_cash_m"]) * 1e6,
         "margin_line_cut_pct": float(ss["ml_cut_pct"]) / 100, "margin_line_cut_day": int(ss["cf_ml_cut_day"]),
     }
@@ -403,27 +414,6 @@ def render_cashflow_settings(receivables: Sequence[ReceivableItem]) -> tuple[Cas
         return CashflowSettings.model_validate(payload), []
     except ValidationError as exc:
         return CashflowSettings(), [f"Cash-flow settings: {exc.errors()[0]['msg']}. Using defaults."]
-
-
-def cashflow_settings_from_state(receivables: Sequence[ReceivableItem]) -> CashflowSettings:
-    """Same as render_cashflow_settings without drawing widgets (for callers that only need the value)."""
-    ss = st.session_state
-    names = {r.buyer_name for r in receivables}
-    try:
-        return CashflowSettings.model_validate({
-            "horizon_days": int(ss["cf_horizon"]), "ramp_days": int(ss["cf_ramp"]),
-            "revolver_rate": float(ss["cf_rev_rate"]) / 100, "margin_line_rate": float(ss["cf_ml_rate"]) / 100,
-            "day_count": int(ss["cf_day_count"]), "revolver_delay_days": int(ss["cf_rev_delay"]),
-            "margin_line_delay_days": int(ss["cf_ml_delay"]), "cure_grace_days": int(ss["cf_cure_grace"]),
-            "invoice_terms_days": int(ss["cf_invoice_terms"]),
-            "overdue_collection_delay_days": int(ss["cf_overdue_delay"]),
-            "noncollected_buyers": [n for n in ss["cf_noncollected"] if n in names],
-            "repay_margin_line_from_receipts": bool(ss["cf_repay_ml"]),
-            "sweep_surplus_to_revolver": bool(ss["cf_sweep"]), "minimum_cash": float(ss["cf_min_cash_m"]) * 1e6,
-            "margin_line_cut_pct": float(ss["ml_cut_pct"]) / 100, "margin_line_cut_day": int(ss["cf_ml_cut_day"]),
-        })
-    except ValidationError:
-        return CashflowSettings()
 
 
 def render_simulation_settings() -> None:
@@ -733,6 +723,7 @@ def _apply_config(ss: Any, cfg: WorkbenchConfig) -> None:
     })
     ss["parallel_shock"] = cfg.scenario.parallel_shock_pct
     ss["override_enabled"] = cfg.scenario.override_enabled
+    ss["preset_name"] = None
     for tk in REQUIRED_TICKERS:
         ss[f"shock_{tk}"] = int(cfg.scenario.per_commodity_pct.get(tk, cfg.scenario.parallel_shock_pct))
     sim = cfg.simulation
@@ -743,16 +734,11 @@ def _apply_config(ss: Any, cfg: WorkbenchConfig) -> None:
     ss["model_mode"] = cfg.model_mode
 
 
-def apply_uploaded_config() -> None:
-    """Callback: validate the uploaded JSON and, only if every field passes, replace the current inputs."""
+def apply_config_bytes(raw: bytes) -> None:
+    """Validate a saved configuration and, only if every field passes, replace the current inputs."""
     ss = st.session_state
     ss.pop("config_error", None)
     ss.pop("config_message", None)
-    uploaded = ss.get("config_upload")
-    if uploaded is None:
-        ss["config_error"] = "Choose a configuration file first."
-        return
-    raw = uploaded.getvalue() if hasattr(uploaded, "getvalue") else uploaded
     try:
         cfg = load_config(raw)
         check_config_for_ui(cfg)

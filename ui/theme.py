@@ -45,6 +45,7 @@ SHADOW = {
 }
 
 RADIUS = {"control": 12, "card": 20, "panel": 22, "hero": 28}
+TOP_BAR = 44  # height of the slim Streamlit top bar in px
 EASE = "cubic-bezier(0.25, 0.8, 0.25, 1)"
 
 # Semantic risk states: (text colour, background colour). Use only where the model defines the state.
@@ -203,7 +204,7 @@ def inject_custom_css() -> None:
         f"""
 <style>
 /* Page frame: narrower side padding so charts and tables get the room at common laptop widths. */
-.block-container {{ padding: 3rem 2rem 3rem 2rem; max-width: 1480px; }}
+.block-container {{ padding: {TOP_BAR + 8}px 2rem 3rem 2rem; max-width: 1480px; }}
 html {{ scroll-behavior: smooth; }}
 html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility; }}
@@ -218,7 +219,7 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 ::selection {{ background: {c["accent_soft"]}; }}
 
 /* Top bar: frosted glass instead of a solid strip. */
-[data-testid="stHeader"] {{ background: rgba(245, 245, 247, 0.72); backdrop-filter: saturate(180%) blur(20px);
+[data-testid="stHeader"] {{ height: {TOP_BAR}px; min-height: {TOP_BAR}px; background: rgba(245, 245, 247, 0.72); backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px); }}
 
 /* Sidebar: a quiet white column with a hairline edge, like a macOS source list. */
@@ -350,16 +351,44 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 [data-baseweb="popover"] > div {{ border-radius: {r["control"] + 2}px; box-shadow: {sh["raised"]}; }}
 [data-testid="stTooltipContent"] {{ border-radius: 10px; }}
 
-/* Header: one quiet line. The verdict below is the only strong surface on the page. */
-.app-header {{ display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 28px;
-  padding: 0 4px; margin-bottom: 14px; }}
-.app-header .brand {{ display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }}
+/* Header: title, price source, actions. */
+.app-header {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 0 4px; }}
 .app-header .title {{ font-size: 20px; font-weight: 700; color: {c["text"]}; line-height: 1.3;
   letter-spacing: -0.025em; }}
-.app-header .subtitle {{ font-size: 13px; color: {c["muted"]}; }}
-.app-header .meta {{ display: flex; flex-wrap: wrap; gap: 3px 16px; font-size: 12px; color: {c["muted"]}; }}
-.app-header .meta > span {{ white-space: nowrap; }}
-.app-header .meta span b {{ color: {c["text_secondary"]}; font-weight: 600; }}
+.app-header .chip {{ font-size: 12px; font-weight: 500; color: {c["text_secondary"]}; background: {c["neutral_light"]};
+  padding: 4px 12px; border-radius: 999px; white-space: nowrap; }}
+
+/* Scenario bar: the control the app is about. It stays under the top bar while the page scrolls. */
+[data-testid="stLayoutWrapper"]:has(> .st-key-scenario_bar) {{ position: sticky; top: {TOP_BAR}px; z-index: 30; }}
+.st-key-scenario_bar {{ background: {c["surface"]}; border-radius: {r["card"]}px; padding: 8px 20px;
+  box-shadow: {sh["card"]}; }}
+.st-key-scenario_bar [data-testid="stWidgetLabel"] {{ min-height: 0; margin-bottom: 0; }}
+.regime-pill {{ font-size: 13px; font-weight: 600; text-align: center; padding: 7px 14px; border-radius: 999px;
+  white-space: nowrap; }}
+
+.st-key-scenario_bar [data-testid="stMarkdownContainer"], .st-key-page_header [data-testid="stMarkdownContainer"] {{
+  margin-bottom: 0; }}
+/* Phones: slider and pill share the first row, preset and per-commodity shocks the second; header buttons sit side
+   by side instead of stacking. */
+@media (max-width: 640px) {{
+  .st-key-scenario_bar {{ padding: 6px 14px 10px 14px; }}
+  .st-key-scenario_bar [data-testid="stHorizontalBlock"], .st-key-page_header [data-testid="stHorizontalBlock"] {{
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }}
+  .st-key-scenario_bar [data-testid="stHorizontalBlock"] {{ grid-template-columns: 1fr 1fr auto; }}
+  .st-key-scenario_bar [data-testid="stColumn"], .st-key-page_header [data-testid="stColumn"] {{
+    width: auto; min-width: 0; }}
+  .st-key-scenario_bar [data-testid="stColumn"]:nth-child(1) {{ grid-column: 1 / 3; }}
+  .st-key-scenario_bar [data-testid="stColumn"]:nth-child(4) {{ grid-column: 3; grid-row: 1; }}
+  .st-key-scenario_bar [data-testid="stColumn"]:nth-child(2) {{ grid-column: 1; }}
+  .st-key-scenario_bar [data-testid="stColumn"]:nth-child(3) {{ grid-column: 2 / 4; }}
+  .st-key-page_header [data-testid="stColumn"]:nth-child(1) {{ grid-column: 1 / -1; }}
+  .regime-pill {{ font-size: 12px; padding: 6px 10px; }}
+}}
+
+.page-footer {{ display: flex; flex-direction: column; gap: 6px; margin-top: 20px; padding: 16px 4px 0 4px;
+  border-top: 1px solid {c["border"]}; font-size: 12px; color: {c["muted"]}; }}
+.page-footer .meta {{ display: flex; flex-wrap: wrap; gap: 3px 16px; }}
+.page-footer .meta b {{ color: {c["text_secondary"]}; font-weight: 600; }}
 .dot {{ display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px;
   vertical-align: 1px; }}
 

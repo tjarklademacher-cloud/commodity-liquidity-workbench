@@ -34,6 +34,11 @@ def app() -> AppTest:
     return at
 
 
+def _settings(at: AppTest) -> AppTest:
+    """Open the settings drawer; its widgets exist only while it is open."""
+    return at.button(key="open_settings").click().run()
+
+
 def _text(at: AppTest) -> str:
     return " ".join(m.value for m in at.markdown)
 
@@ -118,7 +123,7 @@ def test_reset_restores_all_advanced_state(app):
     app.session_state["cf_horizon"] = 30
     app.run()
     app.button(key="save_alt_btn").click().run()
-    app.button(key="reset_btn").click().run()
+    _settings(app).button(key="reset_btn").click().run()
     assert not app.exception
     ss = app.session_state
     assert ss["model_mode"] == "legacy" and ss["ml_cut_pct"] == 0 and ss["cf_horizon"] == 20
@@ -151,9 +156,9 @@ def _config(**overrides) -> str:
 
 
 def _run_callback(monkeypatch, raw: bytes) -> _FakeState:
-    ss = _FakeState(editor_nonce=0, config_upload=SimpleNamespace(getvalue=lambda: raw))
+    ss = _FakeState(editor_nonce=0)
     monkeypatch.setattr(av, "st", SimpleNamespace(session_state=ss))
-    av.apply_uploaded_config()
+    av.apply_config_bytes(raw)
     return ss
 
 
@@ -201,6 +206,7 @@ def test_shared_link_round_trip_applies_scenario():
     source.session_state["parallel_shock"] = -7
     source.session_state["unrestricted_cash_m"] = 9.5
     source.run()
+    _settings(source)
     share_box = next(c.value for c in source.code if "?s=" in c.value)
     token = share_box.split("?s=", 1)[1]
 
