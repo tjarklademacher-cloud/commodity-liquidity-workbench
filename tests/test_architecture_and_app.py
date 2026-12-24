@@ -175,7 +175,8 @@ def test_app_initial_load_clean(app):
     assert len(app.exception) == 0
     assert len(app.error) == 0
     assert len(app.warning) == 0
-    assert any(e.label == "Methodology and use case" for e in app.expander)
+    app.button(key="open_guide").click().run()
+    assert "**The problem.**" in " ".join(m.value for m in app.markdown)
     assert [t.label for t in app.tabs] == TAB_LABELS
     text = " ".join(m.value for m in app.markdown)
     assert "Synthetic sample prices" in text and "2026-11-20" not in text

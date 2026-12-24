@@ -35,6 +35,7 @@ from ui.theme import (
     STATUS,
     fmt_millions,
     fmt_pct,
+    fmt_signed_millions,
     regime_label,
     regime_status,
 )
@@ -207,29 +208,30 @@ def _dismiss_intro() -> None:
 
 
 def render_intro() -> None:
-    """First-visit guide in one compact strip. Hidden for the session once dismissed."""
+    """First-visit hint in one slim row. Hidden for the session once dismissed."""
     if st.session_state.get("intro_dismissed"):
         return
-    with st.container(key="panel_intro"):
-        col_text, col_btn = st.columns([6, 1], gap="medium", vertical_alignment="center")
-        with col_text:
-            section_head(
-                "Start here",
-                "Can a fully hedged commodity merchant still run out of cash? The bars above show the answer for "
-                "an illustrative book. Move the price shock above to test it, open Stress for the "
-                "moves where the book runs short, or Plan for the actions that close the gap.",
-            )
-        with col_btn:
-            st.button("Got it", key="intro_dismiss_btn", on_click=_dismiss_intro, width="stretch")
+    with st.container(key="hint", horizontal=True, vertical_alignment="center", gap="small"):
+        st.markdown('<div class="hint-text"><b>Start here.</b> Can a fully hedged merchant still run out of cash? '
+                    'Move the price shock above and watch the bars.</div>', unsafe_allow_html=True, width="stretch")
+        st.button("Got it", key="intro_dismiss_btn", on_click=_dismiss_intro, type="tertiary")
 
 
-def methodology_expander() -> None:
-    """Collapsed commercial brief explaining the problem and what each module measures."""
-    with st.expander("Methodology and use case", expanded=False):
-        col_a, col_b = st.columns(2, gap="large")
-        with col_a:
-            st.markdown(
-                """
+def render_summary_strip(net_buffer: float, regime: Any, scenario: str) -> None:
+    """The headline in one line, for every section except Overview."""
+    color, bg = STATUS[regime_status(regime)]
+    st.markdown(
+        '<div class="summary-strip"><span class="k">Net liquidity buffer</span>'
+        f'<b class="num">{fmt_signed_millions(net_buffer)}</b>'
+        f'<span class="badge" style="color:{color};background-color:{bg};">{html.escape(regime_label(regime))}</span>'
+        f'<span class="k">{html.escape(scenario)}</span></div>', unsafe_allow_html=True)
+
+
+@st.dialog("Methodology and use case", position="right", width="medium")
+def methodology_drawer() -> None:
+    """Commercial brief: the problem and what each module measures."""
+    st.markdown(
+        """
 **The problem.** A merchant holding physical metals, lumber and softs (cocoa, coffee, sugar) sells futures against them. In a
 rally the inventory gains value on paper, but the short futures lose money in cash, every day, through
 variation margin. Exchanges also raise initial margin when volatility jumps. The inventory gain only
@@ -244,11 +246,7 @@ sidebar, interest and carry due within the chosen horizon. Below zero the desk c
 
 **Who uses it.** Treasury, trading and risk teams at a physical merchant deciding how much cash, margin
 funding and facility headroom to hold, and when to act. Lenders and credit committees use the same view.
-                """
-            )
-        with col_b:
-            st.markdown(
-                """
+
 **Overview.** Net liquidity buffer across parallel shocks, a briefing on where the risk sits, and the
 eligible collateral mix.
 
@@ -278,8 +276,8 @@ from real episodes: the Covid-19 crash, the 2021 Brazil frost, the 2022 Russia-U
 
 *Assumptions:* quantities, receivables and the drawn balance are held fixed; haircuts use the current
 30-day realized volatility; margin is settled in cash on the shock day.
-                """
-            )
+        """
+    )
 
 
 def regime_explanation_text(stress: StressScenarioResult) -> str:

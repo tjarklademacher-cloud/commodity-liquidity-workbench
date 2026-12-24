@@ -234,7 +234,7 @@ def scenario_bar() -> tuple[float, dict[str, float] | None, "st.delta_generator.
                       on_change=_on_parallel_move)
         with c_preset:
             st.selectbox("Scenario preset", PRESET_NAMES, index=None, key="preset_name", on_change=apply_preset,
-                         placeholder="Pick a preset", label_visibility="collapsed")
+                         placeholder="Preset", label_visibility="collapsed")
         with c_each:
             with st.popover("Per commodity", width="stretch"):
                 override = st.checkbox("Set shocks per commodity", key="override_enabled",

@@ -75,6 +75,7 @@ from ui.components import (
     render_audit_rows,
     render_briefing,
     render_footer,
+    render_intro,
     render_kpi_row,
     render_trigger_list,
     render_verdict,
@@ -285,6 +286,9 @@ def risk_drivers_panel(v: View) -> None:
 
 
 def view_overview(v: View) -> None:
+    render_intro()
+    render_headline(v)
+    headline_cards(v)
     chart(build_buffer_profile_chart(v.view_sweep, None if v.is_custom else v.parallel_shock), "chart_profile",
           "Net liquidity buffer across parallel price shocks",
           "Same percentage shock to every commodity. Shading: green healthy, amber margin trap or BB "

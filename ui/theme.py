@@ -22,6 +22,7 @@ COLORS: dict[str, str] = {
     "canvas": "#F5F5F7",
     "surface": "#FFFFFF",
     "sidebar": "#FBFBFD",
+    "track": "#E8E8ED",
     "border": "#E5E5EA",
     "grid": "#EBEBEF",
     "text": "#1D1D1F",
@@ -46,6 +47,8 @@ SHADOW = {
 
 RADIUS = {"control": 12, "card": 20, "panel": 22, "hero": 28}
 TOP_BAR = 44  # height of the slim Streamlit top bar in px
+SCENARIO_BAR = 72  # height of the scenario bar on wide screens in px
+STICKY_TABS = TOP_BAR + SCENARIO_BAR + 8
 EASE = "cubic-bezier(0.25, 0.8, 0.25, 1)"
 
 # Semantic risk states: (text colour, background colour). Use only where the model defines the state.
@@ -218,9 +221,8 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 [data-testid="stMain"] [data-testid="stHorizontalBlock"] {{ gap: 1.1rem; }}
 ::selection {{ background: {c["accent_soft"]}; }}
 
-/* Top bar: frosted glass instead of a solid strip. */
-[data-testid="stHeader"] {{ height: {TOP_BAR}px; min-height: {TOP_BAR}px; background: rgba(245, 245, 247, 0.72); backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px); }}
+/* Top bar: slim and solid, so scrolled content never shows through behind the scenario bar. */
+[data-testid="stHeader"] {{ height: {TOP_BAR}px; min-height: {TOP_BAR}px; background: {c["canvas"]}; }}
 
 /* Sidebar: a quiet white column with a hairline edge, like a macOS source list. */
 [data-testid="stSidebar"] {{ border-right: 1px solid {c["border"]}; }}
@@ -234,13 +236,12 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 ::-webkit-scrollbar-thumb:hover {{ background-color: rgba(0, 0, 0, 0.28); }}
 
 /* Sections: a segmented control. A grey track holds the five sections; the active one is a raised white pill.
-   The bar stays in view while a long section scrolls. Views inside a section use a lighter underlined row. */
+   The bar stays in view under the scenario bar. A canvas-coloured shadow, clipped to the bar's own height, gives it
+   a solid full-width background so nothing shows through beside it. */
 [data-testid="stTabs"] [role="tablist"] {{
-  gap: 2px; flex-wrap: wrap; position: sticky; top: 3.75rem; z-index: 20; width: fit-content; max-width: 100%;
+  gap: 2px; flex-wrap: wrap; position: sticky; top: {STICKY_TABS}px; z-index: 20; width: fit-content; max-width: 100%;
   padding: 4px; margin-bottom: 6px; border-radius: 22px; overflow: visible;
-  background: rgba(232, 232, 237, 0.97); backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.03);
-  border: none;
+  background: {c["track"]}; border: none; box-shadow: 0 0 0 100vmax {c["canvas"]}; clip-path: inset(-8px -100vmax);
 }}
 [data-testid="stTabs"] [role="tab"] {{
   border-radius: 999px; padding: 7px 20px; height: auto; white-space: nowrap; background: transparent;
@@ -261,8 +262,7 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 [data-testid="stTabs"] .react-aria-SelectionIndicator {{ display: none; }}
 [data-testid="stTabs"] [role="tabpanel"] {{ padding-top: 14px; }}
 [data-testid="stTabs"] [data-testid="stTabs"] [role="tablist"] {{ position: static; z-index: auto; width: 100%; gap: 4px 22px;
-  padding: 0 4px; margin-bottom: 4px; border-radius: 0; background: none; backdrop-filter: none;
-  -webkit-backdrop-filter: none; box-shadow: inset 0 -1px 0 {c["border"]}; }}
+  padding: 0 4px; margin-bottom: 4px; border-radius: 0; background: none; clip-path: none; box-shadow: inset 0 -1px 0 {c["border"]}; }}
 [data-testid="stTabs"] [data-testid="stTabs"] [role="tab"] {{ padding: 6px 0 10px 0; border-radius: 0;
   background: none; box-shadow: none; }}
 [data-testid="stTabs"] [data-testid="stTabs"] [role="tab"] p {{ color: {c["muted"]}; }}
@@ -286,7 +286,13 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
   height: 100%;
 }}
 [class*="st-key-panel_"] [data-testid="stPlotlyChart"] {{ margin-bottom: -6px; }}
-.st-key-panel_intro {{ padding: 14px 22px; }}
+/* Jumping to a panel or tabbing into it must not hide its title behind the two sticky bars. */
+[class*="st-key-panel_"], [data-testid="stExpander"] {{ scroll-margin-top: {STICKY_TABS + 60}px; }}
+.st-key-hint {{ background: {c["accent_soft"]}; border-radius: {r["control"]}px; padding: 4px 8px 4px 16px; }}
+.hint-text {{ font-size: 13px; color: {c["text"]}; line-height: 1.45; }}
+.summary-strip {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13px; padding: 0 4px; }}
+.summary-strip b {{ font-size: 17px; letter-spacing: -0.02em; color: {c["text"]}; }}
+.summary-strip .k {{ color: {c["muted"]}; }}
 .st-key-feed_notice {{ background: {STATUS["caution"][1]}; border-radius: {RADIUS["card"]}px; padding: 8px 8px 8px 16px;
   color: {STATUS["caution"][0]}; font-weight: 500; }}
 
@@ -359,18 +365,21 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
   padding: 4px 12px; border-radius: 999px; white-space: nowrap; }}
 
 /* Scenario bar: the control the app is about. It stays under the top bar while the page scrolls. */
-[data-testid="stLayoutWrapper"]:has(> .st-key-scenario_bar) {{ position: sticky; top: {TOP_BAR}px; z-index: 30; }}
-.st-key-scenario_bar {{ background: {c["surface"]}; border-radius: {r["card"]}px; padding: 8px 20px;
+[data-testid="stLayoutWrapper"]:has(> .st-key-scenario_bar) {{ position: sticky; top: {TOP_BAR}px; z-index: 30;
+  background: {c["canvas"]}; box-shadow: 0 0 0 100vmax {c["canvas"]}; clip-path: inset(-8px -100vmax); }}
+.st-key-scenario_bar {{ min-height: {SCENARIO_BAR}px; justify-content: center; background: {c["surface"]}; border-radius: {r["card"]}px; padding: 8px 20px;
   box-shadow: {sh["card"]}; }}
 .st-key-scenario_bar [data-testid="stWidgetLabel"] {{ min-height: 0; margin-bottom: 0; }}
 .regime-pill {{ font-size: 13px; font-weight: 600; text-align: center; padding: 7px 14px; border-radius: 999px;
   white-space: nowrap; }}
 
-.st-key-scenario_bar [data-testid="stMarkdownContainer"], .st-key-page_header [data-testid="stMarkdownContainer"] {{
+.st-key-scenario_bar [data-testid="stMarkdownContainer"], .st-key-page_header [data-testid="stMarkdownContainer"],
+.st-key-hint [data-testid="stMarkdownContainer"] {{
   margin-bottom: 0; }}
 /* Phones: slider and pill share the first row, preset and per-commodity shocks the second; header buttons sit side
    by side instead of stacking. */
 @media (max-width: 640px) {{
+  [data-testid="stTabs"] [role="tablist"] {{ position: static; }}
   .st-key-scenario_bar {{ padding: 6px 14px 10px 14px; }}
   .st-key-scenario_bar [data-testid="stHorizontalBlock"], .st-key-page_header [data-testid="stHorizontalBlock"] {{
     display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }}
@@ -381,6 +390,8 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
   .st-key-scenario_bar [data-testid="stColumn"]:nth-child(4) {{ grid-column: 3; grid-row: 1; }}
   .st-key-scenario_bar [data-testid="stColumn"]:nth-child(2) {{ grid-column: 1; }}
   .st-key-scenario_bar [data-testid="stColumn"]:nth-child(3) {{ grid-column: 2 / 4; }}
+  .st-key-page_header [data-testid="stHorizontalBlock"] {{ grid-template-columns: repeat(3, 1fr); }}
+  .st-key-page_header button {{ padding-left: 8px; padding-right: 8px; }}
   .st-key-page_header [data-testid="stColumn"]:nth-child(1) {{ grid-column: 1 / -1; }}
   .regime-pill {{ font-size: 12px; padding: 6px 10px; }}
 }}

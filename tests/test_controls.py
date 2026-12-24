@@ -63,3 +63,11 @@ def test_apply_edits_handles_edits_deletions_and_new_rows():
     assert ar.loc[1, "Buyer Name"] not in set(out["Buyer Name"])
     assert not out.loc[0, "Investment Grade"] and bool(out.iloc[-1]["Investment Grade"])
     assert pd.isna(out.iloc[-1]["Due In Days"])
+
+
+def test_full_headline_on_overview_and_one_line_elsewhere(app):
+    text = [m.value for m in app.markdown]
+    assert sum('class="verdict"' in m for m in text) == 1
+    strips = [m for m in text if 'class="summary-strip"' in m]
+    assert len(strips) == 4
+    assert all("$1.79M" in s and "Critical squeeze" in s and "Parallel +14%" in s for s in strips)

@@ -9,7 +9,7 @@ from core.data_feed import file_stamp, is_synthetic
 from ui import views
 from ui.advanced_views import MODEL_LABELS, apply_shared_token
 from ui.cache import cached_fx_rate, market_data_status
-from ui.components import methodology_expander, render_header, render_intro, render_regime_pill
+from ui.components import methodology_drawer, render_header, render_regime_pill, render_summary_strip
 from ui.controls import (
     init_session_state,
     load_market,
@@ -44,7 +44,7 @@ def main() -> None:
     terms = sidebar_facility_terms()
     header = st.container(key="page_header")
     parallel_shock, per_commodity, pill = scenario_bar()
-    headline = st.container()
+    messages = st.container()
     market = load_market()
     # The daily engine counts business days from the price date; synthetic prices keep the fixed reference day.
     ss["_engine_start"] = REFERENCE_START if is_synthetic(market) else market.as_of_date
@@ -60,9 +60,14 @@ def main() -> None:
     render_regime_pill(pill, view.active_regime)
 
     with header:
-        col_title, col_report, col_settings = st.columns([5, 1.15, 1], gap="small", vertical_alignment="center")
+        col_title, col_guide, col_report, col_settings = st.columns([4.6, 1, 1.05, 1.1], gap="small",
+                                                                     vertical_alignment="center")
         with col_title:
             render_header(market_data_status(market))
+        with col_guide:
+            if st.button("Guide", icon=":material/menu_book:", key="open_guide", width="stretch",
+                         help="Methodology and use case."):
+                methodology_drawer()
         with col_report:
             st.download_button("Report", data=lambda: build_report(view), icon=":material/download:",
                                file_name=f"liquidity_report_{file_stamp(market)}_{code}.html", mime="text/html",
@@ -72,19 +77,16 @@ def main() -> None:
             if st.button("Settings", icon=":material/tune:", key="open_settings", width="stretch",
                          help="Model, market data, simulation, saved configurations and share link."):
                 settings_drawer(view, market.status_message)
-    with headline:
+    with messages:
         render_config_feedback()
         if market.failed_tickers:
             render_feed_notice(market)
-        views.render_headline(view)
-        views.headline_cards(view)
-        render_intro()
-        methodology_expander()
         for message in (*view.inventory_errors, *view.receivable_errors, *view.margin_errors, *view.basis_errors,
                         *view.cashflow_errors):
             st.warning(message)
 
-    # Five sections; each one with several views has its own row of sub-tabs.
+    # Five sections right under the scenario bar; each one with several views has its own row of sub-tabs. The full
+    # headline belongs to Overview, the others carry it as one line so their content starts near the top.
     tab_overview, sec_collateral, sec_stress, sec_treasury, sec_plan = st.tabs(
         ["Overview", "Collateral", "Stress", "Treasury", "Plan"], key="tabs_main")
     with tab_overview:
@@ -101,6 +103,7 @@ def main() -> None:
     )
     for section, key, leaves in sections:
         with section:
+            render_summary_strip(view.active_nlb, view.active_regime, view.scenario)
             tabs = st.tabs([label for label, _ in leaves], key=key)
         for tab, (_, draw) in zip(tabs, leaves):
             with tab:
