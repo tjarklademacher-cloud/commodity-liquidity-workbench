@@ -19,6 +19,7 @@ from core.liquidity_metrics import deterministic_summary
 from core.schemas import FacilityTerms, InventoryPosition, MarketQuote, ReceivableItem
 from core.treasury_analytics import (
     HAIRCUT_VARIANTS,
+    TimingGapRemedies,
     TreasurySettings,
     build_book,
 )
@@ -29,6 +30,7 @@ from ui.cache import (
     cached_credit_stress,
     cached_haircut_sensitivity,
     cached_mo_frontier,
+    cached_timing_remedies,
     cached_treasury_mc,
     cached_ttf_2022,
     cached_validation,
@@ -259,11 +261,12 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
     section_head("Path-dependent Monte Carlo through the daily engine",
                  f"{mc.n_paths:,} simulated paths, {METHOD_LABELS[mc.method]}, {ss['tr_window']} calibration, "
                  f"seed {mc.seed}, horizon {mc.horizon_days} business days, credit outcomes {mc.credit_mode}.")
-    lo, hi = m.prob_breach_interval
+    lo, hi = m.prob_out_of_liquidity_interval
     render_kpi_row([
-        {"label": f"Short of cash within {mc.horizon_days} business days, from today's prices", "value": fmt_pct(m.prob_breach, 1),
-         "context": f"paths with cash below {fmt_millions(m.breach_threshold)} on at least one day; 95% sampling "
-                    f"interval {fmt_pct(lo, 1)} to {fmt_pct(hi, 1)}"},
+        {"label": f"Out of liquidity within {mc.horizon_days} business days, from today's prices",
+         "value": fmt_pct(m.prob_out_of_liquidity, 1),
+         "context": f"paths where cash plus undrawn credit falls below zero; 95% sampling interval {fmt_pct(lo, 1)} "
+                    f"to {fmt_pct(hi, 1)}"},
         {"label": f"Liquidity-at-Risk {m.confidence:.0%}", "value": fmt_millions(m.lar),
          "context": f"deterioration from {fmt_millions(m.baseline_liquidity)}; interval "
                     f"{fmt_millions(m.lar_interval[0])} to {fmt_millions(m.lar_interval[1])}"},
@@ -274,6 +277,9 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
         {"label": "Median minimum liquidity", "value": fmt_signed_millions(m.min_liquidity_median),
          "context": f"5th percentile {fmt_signed_millions(m.min_liquidity_p05)}"},
     ])
+    render_timing_gap(cached_timing_remedies(
+        inputs, margin.model_dump_json(), ts.model_dump_json(), prices_df, model_key(), int(ss["tr_paths"]),
+        int(ss["tr_seed"]), float(ss["tr_conf"]), ss["tr_credit"], float(ss["tr_wrongway"])), mc)
     days = list(range(mc.horizon_days + 1))
     col_f, col_s2 = st.columns([2.1, 1], gap="medium")
     with col_f:
@@ -284,8 +290,10 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
                             width="stretch", height="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_tr_fan")
     with col_s2:
         with st.container(key="panel_tr_surv", height="stretch"):
-            section_head("Liquidity survival", "Share of paths with no breach by each day.")
-            st.plotly_chart(polish_figure(build_survival_chart(m.survival_curve)), width="stretch", height="stretch", theme=None, config=PLOTLY_CONFIG,
+            section_head("Liquidity survival", "Share of paths that still have liquidity by each day. Dotted: paths "
+                         "whose cash never fell below the minimum.")
+            st.plotly_chart(polish_figure(build_survival_chart(
+                m.liquidity_survival_curve, m.survival_curve)), width="stretch", height="stretch", theme=None, config=PLOTLY_CONFIG,
                             key="chart_tr_surv")
     col_a, col_b = st.columns(2, gap="medium")
     with col_a:
@@ -350,6 +358,32 @@ def render_validation(prices_df: pd.DataFrame, inputs: tuple[str, str, str, str]
                     "moments, and treat small samples (under five expected exceptions) as inconclusive.")
 
 
+def render_timing_gap(rem: TimingGapRemedies, mc) -> None:
+    """The operational finding: cash arrives late although credit is available, with tested remedies."""
+    if rem.base <= 0:
+        return
+    m, n = mc.metrics, mc.n_paths
+    with st.container(key="panel_tr_timing"):
+        section_head("Cash timing gap", f"Cash is below {fmt_millions(m.breach_threshold)} on at least one day while "
+                     "credit is still available. This is an operational finding, not a lack of liquidity.")
+        cards = [{"label": f"Cash timing gap within {mc.horizon_days} business days, from today's prices",
+                  "value": fmt_pct(rem.base, 1), "context": f"share of {n:,} paths; 95% of paths have a gap of at most "
+                                                            f"{fmt_millions(m.timing_gap_p95)}"}]
+        if rem.day_earlier is not None:
+            cards.append({"label": "If revolver draws arrive a day earlier", "value": fmt_pct(rem.day_earlier, 1),
+                          "context": f"notice of {rem.delay_days - 1} instead of {rem.delay_days} business "
+                                     f"{'day' if rem.delay_days == 1 else 'days'}"})
+        if rem.cushion_usd is not None:
+            cards.append({"label": f"If {fmt_millions(rem.cushion_usd)} more is held as cash",
+                          "value": fmt_pct(rem.cushion_result, 1),
+                          "context": f"smallest whole million drawn in advance that brings the share to "
+                                     f"{rem.target:.0%} or less; total liquidity is unchanged"})
+        render_kpi_row(cards)
+        if mc.metrics.prob_timing_gap > 0 and treasury_settings().sweep_surplus:
+            provenance_note("Why it happens: surplus cash is swept to the revolver each day, and a later margin call "
+                            "has to draw it back. The draw settles after the notice period, so cash is short in between.")
+
+
 def day_by_day_reason(ts: TreasurySettings) -> str:
     """One sentence on why the daily figures differ from the static headline."""
     delay = ts.drawdown_delay_days
@@ -376,10 +410,9 @@ def render_overview_projection(positions, receivables, snapshot, terms, margin, 
             {"label": "Largest unfunded day in this scenario", "value": fmt_millions(d["peak_funding"]),
              "context": f"First unfunded day {d['first_breach_date']}" if d["first_breach_date"]
                         else f"Every day is funded over {ts.horizon_days} business days"},
-            {"label": f"Short of cash within {mc.horizon_days} business days, from today's prices",
-             "value": fmt_pct(mc.metrics.prob_breach, 1),
-             "context": f"Share of {mc.n_paths:,} simulated paths with cash below "
-                        f"{fmt_millions(mc.metrics.breach_threshold)} on at least one day"},
+            {"label": f"Out of liquidity within {mc.horizon_days} business days, from today's prices",
+             "value": fmt_pct(mc.metrics.prob_out_of_liquidity, 1),
+             "context": f"Share of {mc.n_paths:,} simulated paths where cash plus undrawn credit falls below zero"},
         ])
 
 
@@ -453,10 +486,11 @@ def render_credit_tab(inputs, positions, receivables, snapshot, terms, margin, p
         sched = cached_treasury_mc(*args, "scheduled", 0.0)
         sim = cached_treasury_mc(*args, "simulated", float(ss["tr_wrongway"]))
         render_kpi_row([
-            {"label": f"Short of cash within {sched.horizon_days} days, scheduled collections", "value": fmt_pct(sched.metrics.prob_breach, 1),
-             "context": f"from today's prices; funding p95 {fmt_millions(sched.metrics.funding_p95)}"},
-            {"label": f"Short of cash within {sim.horizon_days} days, simulated credit", "value": fmt_pct(sim.metrics.prob_breach, 1),
-             "context": f"from today's prices; funding p95 {fmt_millions(sim.metrics.funding_p95)}"},
+            *({"label": f"Out of liquidity within {r.horizon_days} business days, {what}",
+               "value": fmt_pct(r.metrics.prob_out_of_liquidity, 1),
+               "context": f"from today's prices; cash timing gap on {fmt_pct(r.metrics.prob_timing_gap, 1)} of paths, "
+                          f"funding p95 {fmt_millions(r.metrics.funding_p95)}"}
+              for r, what in ((sched, "scheduled collections"), (sim, "simulated credit"))),
             {"label": "Mean realized credit loss", "value": fmt_millions(sim.metrics.credit_loss_mean),
              "context": f"over {sim.horizon_days} business days, simulated"},
         ])

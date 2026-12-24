@@ -96,14 +96,20 @@ def build_cash_flow_waterfall(ledger: pd.DataFrame, divisor: float | None = None
     return fig
 
 
-def build_survival_chart(survival: Sequence[float]) -> go.Figure:
+def build_survival_chart(survival: Sequence[float], cash_only: Sequence[float] | None = None) -> go.Figure:
     days = list(range(0, len(survival) + 1))
     fig = go.Figure(go.Scatter(x=days, y=[100.0, *[s * 100 for s in survival]], mode="lines", line_shape="hv",
                                line=dict(color=COLORS["accent"], width=2),
-                               hovertemplate="Day %{x}: %{y:.2f}% of paths without a breach<extra></extra>"))
-    apply_institutional_layout(fig, height=320, yaxis_title="Paths without a breach (%)", xaxis_title="Business day")
-    fig.update_layout(showlegend=False)
-    fig.update_yaxes(ticksuffix="%", range=[min(survival + [1.0]) * 100 - 5, 101])
+                               hovertemplate="Day %{x}: %{y:.2f}% of paths still have liquidity<extra></extra>",
+                               name="Still has liquidity"))
+    if cash_only is not None:
+        fig.add_scatter(x=days, y=[100.0, *[s * 100 for s in cash_only]], mode="lines", line_shape="hv",
+                        name="Cash never below the minimum", line=dict(color=COLORS["muted"], width=2, dash="dot"),
+                        hovertemplate="Day %{x}: %{y:.2f}% of paths never short of cash<extra></extra>")
+    apply_institutional_layout(fig, height=320, yaxis_title="Share of paths (%)", xaxis_title="Business day")
+    fig.update_layout(showlegend=cash_only is not None)
+    low = min([*survival, *(cash_only or []), 1.0])
+    fig.update_yaxes(ticksuffix="%", range=[low * 100 - 5, 101])
     return fig
 
 

@@ -60,11 +60,13 @@ from core.return_models import ReturnModel, calibrate_return_model
 from core.schemas import REQUIRED_TICKERS
 from core.treasury_analytics import (
     MonteCarloOutput,
+    TimingGapRemedies,
     TreasurySettings,
     credit_stress_table,
     haircut_sensitivity,
     run_book_monte_carlo,
     run_book_scenario,
+    timing_gap_remedies,
 )
 
 LIVE_TTL_SECONDS = 900
@@ -309,6 +311,17 @@ def cached_treasury_mc(inputs: tuple[str, str, str, str], margin_json: str, ts_j
     return run_book_monte_carlo(positions, receivables, snapshot, terms, MarginSettings.model_validate_json(margin_json),
                                 TreasurySettings.model_validate_json(ts_json), model, n_paths, seed, confidence,
                                 credit_mode, 0.2, wrong_way)
+
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def cached_timing_remedies(inputs: tuple[str, str, str, str], margin_json: str, ts_json: str, prices_df: pd.DataFrame,
+                           model_key: tuple, n_paths: int, seed: int, confidence: float, credit_mode: str,
+                           wrong_way: float) -> TimingGapRemedies:
+    """Same paths with draws a day earlier, and with a cash cushion held on the balance sheet."""
+    positions, receivables, terms, snapshot = _load_inputs(*inputs)
+    return timing_gap_remedies(positions, receivables, snapshot, terms, MarginSettings.model_validate_json(margin_json),
+                               TreasurySettings.model_validate_json(ts_json), cached_return_model(prices_df, *model_key),
+                               n_paths, seed, confidence, credit_mode=credit_mode, wrong_way_loading=wrong_way)
 
 
 @st.cache_data(show_spinner=False, max_entries=32)

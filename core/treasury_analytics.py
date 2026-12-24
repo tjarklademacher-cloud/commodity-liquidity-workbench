@@ -366,3 +366,52 @@ def credit_stress_table(positions, receivables, snapshot, terms, margin, ts: Tre
                      "first_breach": d["first_breach_date"] or "none", "breach_days": d["breach_days"],
                      "min_receivable_contribution": float(run.ledger["receivable_contribution"][0].min())})
     return pd.DataFrame(rows)
+
+
+class TimingGapRemedies(BaseModel):
+    """What each remedy does to the share of paths with a cash timing gap (same paths, one change at a time)."""
+
+    base: float
+    delay_days: int
+    day_earlier: float | None = None           # draws arrive one day sooner
+    cushion_usd: float | None = None           # smallest whole USD 1M drawn in advance and held as cash
+    cushion_result: float | None = None
+    target: float = 0.05
+
+
+def timing_gap_remedies(positions, receivables, snapshot, terms: FacilityTerms, margin, ts: TreasurySettings,
+                        model: ReturnModel, n_paths: int = 500, seed: int = 31, confidence: float = 0.95,
+                        target: float = 0.05, max_cushion_millions: int = 25, **credit) -> TimingGapRemedies:
+    """Re-run the same simulated paths with draws one day earlier, and with a cash cushion.
+
+    The cushion is drawn on the revolver today and held as cash, so total liquidity is unchanged and only its
+    form differs. Raising `min_operating_cash` instead would raise the bar without holding more cash, because
+    the sweep target would stay at the opening balance; that is not a remedy.
+    """
+    def share(t: FacilityTerms, s: TreasurySettings) -> float:
+        return run_book_monte_carlo(positions, receivables, snapshot, t, margin, s, model, n_paths, seed, confidence,
+                                    **credit).metrics.prob_timing_gap
+
+    base = share(terms, ts)
+    out: dict[str, float | None] = {}
+    if ts.drawdown_delay_days > 0:
+        sooner = TreasurySettings.model_validate(
+            {**ts.model_dump(), "drawdown_delay_days": ts.drawdown_delay_days - 1})
+        out["day_earlier"] = share(terms, sooner)
+    room = int(min(max_cushion_millions, (terms.facility_limit - terms.drawn_revolver) // 1e6))
+
+    def with_cushion(m: int) -> float:
+        t = FacilityTerms.model_validate({**terms.model_dump(), "unrestricted_cash": terms.unrestricted_cash + m * 1e6,
+                                          "drawn_revolver": terms.drawn_revolver + m * 1e6})
+        return share(t, ts)
+
+    if base > target and room >= 1 and with_cushion(room) <= target:
+        lo, hi = 0, room
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if with_cushion(mid) <= target:
+                hi = mid
+            else:
+                lo = mid
+        out["cushion_usd"], out["cushion_result"] = hi * 1e6, with_cushion(hi)
+    return TimingGapRemedies(base=base, delay_days=ts.drawdown_delay_days, target=target, **out)
