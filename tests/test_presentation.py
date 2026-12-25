@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -39,7 +40,7 @@ def test_default_currency_is_usd():
 def test_currency_context_converts_and_restores():
     with using_currency(EUR):
         assert fmt_millions(125e6) == "€100.00M"
-        assert fmt_signed_millions(-2.5e6) == "-€2.00M"
+        assert fmt_signed_millions(-2.5e6) == "−€2.00M"
         assert money_divisor() == pytest.approx(1.25e6)
     assert display_currency().code == "USD"
 
@@ -101,8 +102,71 @@ def test_report_html(market, default_positions, default_receivables, default_ter
     usd = build_report_html(DisplayCurrency(), market, default_terms, bb, stress, sweep, mc, runway, plan,
                             "Parallel +14%", "test explanation")
     assert usd.startswith("<!DOCTYPE html>")
-    assert "Lademacher Commodities" in usd and "-$1.79M" in usd and "Critical squeeze" in usd
+    assert "Lademacher Commodities" in usd and "−$1.79M" in usd and "Out of cash" in usd
     assert usd.count("plotly.js v") <= 2 and "Plotly.newPlot" in usd
     eur = build_report_html(EUR, market, default_terms, bb, stress, sweep, mc, runway, plan, "Parallel +14%", "x")
-    assert "-€1.43M" in eur and "1.2500 USD per EUR" in eur
+    assert "−€1.43M" in eur and "1.2500 USD per EUR" in eur
     assert display_currency().code == "USD"
+
+
+def test_one_number_style():
+    from ui.theme import fmt_currency, fmt_number, fmt_shock
+
+    assert fmt_millions(-5e6) == "\u2212$5.00M" and fmt_signed_millions(5e6) == "+$5.00M"
+    assert fmt_signed_millions(0.0) == fmt_signed_millions(-1.0) == "$0.00M"  # no sign on a rounded zero
+    assert fmt_currency(-1234.5) == "\u2212$1,234.50"
+    assert fmt_number(-0.004, signed=True) == "0.00" and fmt_shock(-0.2) == "\u221220%" and fmt_shock(0.14) == "+14%"
+    assert fmt_number(None) == fmt_number(float("nan")) == "n/a"
+
+
+def test_chart_money_puts_the_sign_before_the_currency():
+    from ui.theme import DisplayCurrency, localize_figure, plotly_config, using_currency
+
+    source = (Path(__file__).resolve().parents[1] / "ui" / "charts.py").read_text(encoding="utf-8")
+    assert "$%{" not in source and 'tickprefix="$"' not in source
+    assert "locale" not in plotly_config()
+    with using_currency(DisplayCurrency("EUR", "\u20ac", 1.25, "user", "")):
+        fig = localize_figure(go.Figure(go.Scatter(x=[1], y=[-2.0], hovertemplate="BB %{y:$,.2f}M, cap $1M")))
+        assert fig.data[0].hovertemplate == "BB %{y:$,.2f}M, cap \u20ac1M"  # the locale sets the symbol in %{...}
+        assert plotly_config()["locales"]["reporting"]["format"]["currency"] == ["\u20ac", ""]
+
+
+def test_no_developer_wording_in_the_ui():
+    root = Path(__file__).resolve().parents[1]
+    text = "\n".join(p.read_text(encoding="utf-8") for p in [root / "app.py", *(root / "ui").glob("*.py")])
+    for phrase in ("buyer(s)", "day(s)", "+/-", "core/treasury_schemas.py", "with buffer >= 0", "(advanced model)", "(legacy model)"):
+        assert phrase not in text, phrase
+    assert 'toolbarMode = "viewer"' in (root / ".streamlit" / "config.toml").read_text(encoding="utf-8")
+
+
+def test_at_most_six_text_sizes_and_twelve_px_in_charts(sweep):
+    import re
+
+    from ui.charts import build_buffer_profile_chart, build_stress_sweep_chart
+    from ui.theme import FONT_SIZES
+
+    root = Path(__file__).resolve().parents[1] / "ui"
+    assert len(FONT_SIZES) + 1 == 6 and min(FONT_SIZES.values()) == 12  # five sizes plus the headline figure
+    for path in root.glob("*.py"):
+        assert re.findall(r"font-size: *[\d.]+px", path.read_text(encoding="utf-8")) == [], path.name
+    for fig in (build_buffer_profile_chart(sweep, 0.14), build_stress_sweep_chart(sweep, 0.14)):
+        sizes = [int(n) for n in re.findall(r'font":\{[^{}]*?"size":(\d+)', fig.to_json())]
+        assert sizes and set(sizes) <= {FONT_SIZES["small"], FONT_SIZES["body"]}
+
+
+def test_buffer_chart_names_its_zones(sweep):
+    from ui.charts import build_buffer_profile_chart
+    from ui.theme import MARGIN_TRAP_DEFINITION
+
+    fig = build_buffer_profile_chart(sweep, 0.14)
+    zones = [a.text for a in fig.layout.annotations if a.name == "zone"]
+    assert [z.replace("<br>", " ") for z in zones] == [
+        "<b>Collateral shortfall</b>", "<b>Healthy</b>", "<b>Margin trap</b>", "<b>Out of cash</b>"]
+    assert MARGIN_TRAP_DEFINITION.count(".") == 1
+
+
+def test_chart_menu_keeps_only_download_and_full_screen():
+    from ui.theme import plotly_config
+
+    removed = plotly_config()["modeBarButtonsToRemove"]
+    assert "toImage" not in removed and {"zoom2d", "pan2d", "resetScale2d"} <= set(removed)

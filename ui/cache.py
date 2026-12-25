@@ -15,6 +15,7 @@ import pandas as pd
 import streamlit as st
 
 from core.data_feed import (
+    SYNTHETIC_PRICES,
     load_custom_csv_market_data,
     load_fx_rate,
     load_live_market_data,
@@ -36,6 +37,7 @@ from core.scenario_analytics import (
 )
 from core.schemas import (
     CrisisReplayResult,
+    ContingencyPlan,
     FacilityTerms,
     HedgeFrontierResult,
     HistoricalReplayResult,
@@ -54,18 +56,22 @@ from core.case_study_2022 import CaseStudyAssumptions, fetch_ttf_2022, run_case_
 from core.hedge_frontier import HedgeConstraints
 from core.hedge_frontier import run_hedge_frontier as run_mo_frontier
 from core.model_validation import moment_comparison, var_backtest, vol_forecast_evaluation
+from core.plan_check import check_plan_against_daily_engine
 from core.return_models import ReturnModel, calibrate_return_model
 from core.schemas import REQUIRED_TICKERS
 from core.treasury_analytics import (
     MonteCarloOutput,
+    TimingGapRemedies,
     TreasurySettings,
     credit_stress_table,
     haircut_sensitivity,
     run_book_monte_carlo,
     run_book_scenario,
+    timing_gap_remedies,
 )
 
 LIVE_TTL_SECONDS = 900
+LIVE_RETRY_SECONDS = 60
 HISTORY_TTL_SECONDS = 86_400
 
 
@@ -73,10 +79,36 @@ def _winsor(winsorize: bool) -> float | None:
     return 5.0 if winsorize else None
 
 
-@st.cache_data(ttl=LIVE_TTL_SECONDS, show_spinner=False)
-def cached_live_market(period: str, winsorize: bool) -> MarketLoadResult:
-    """Live Yahoo Finance load (falls back to the bundled sample internally); refreshed every 15 minutes."""
+class _IncompleteLive(Exception):
+    """Raised inside the 15-minute cache so that an incomplete live load is never stored there."""
+
+
+@st.cache_data(ttl=LIVE_RETRY_SECONDS, show_spinner=False)
+def _live_attempt(period: str, winsorize: bool) -> MarketLoadResult:
     return load_live_market_data(period=period, winsorize_sigma=_winsor(winsorize))
+
+
+@st.cache_data(ttl=LIVE_TTL_SECONDS, show_spinner=False)
+def _live_complete(period: str, winsorize: bool) -> MarketLoadResult:
+    result = _live_attempt(period, winsorize)
+    if result.failed_tickers:
+        raise _IncompleteLive
+    return result
+
+
+def cached_live_market(period: str, winsorize: bool) -> MarketLoadResult:
+    """Live load. A complete result is kept for 15 minutes; a failed or partial one only for a minute, so that
+    moving a slider does not wait for Yahoo each time and a recovery is still picked up quickly."""
+    try:
+        return _live_complete(period, winsorize)
+    except _IncompleteLive:
+        return _live_attempt(period, winsorize)
+
+
+def retry_live_market() -> None:
+    """Forget the last live load, so that the next run asks Yahoo again."""
+    _live_attempt.clear()
+    _live_complete.clear()
 
 
 @st.cache_data(show_spinner=False)
@@ -231,14 +263,16 @@ def market_data_status(market: MarketLoadResult) -> tuple[str, str]:
     Only the live-feed fallback is flagged as a caution; every other source is neutral.
     """
     if market.used_fallback:
-        return "Bundled data (live feed unavailable)", "caution"
+        return f"{SYNTHETIC_PRICES} (live prices unavailable)", "caution"
+    if market.failed_tickers:
+        return f"Live prices, sample prices for {len(market.failed_tickers)} of {len(market.snapshot)}", "caution"
     if market.source_label.startswith("Live"):
         return "Live market data", "neutral"
     if market.source_label.startswith("Custom"):
         return "Uploaded CSV data", "neutral"
     if market.source_label.startswith("Factor"):
-        return "Synthetic factor sample", "neutral"
-    return "Bundled sample data", "neutral"
+        return f"{SYNTHETIC_PRICES} (correlated)", "neutral"
+    return SYNTHETIC_PRICES, "neutral"
 
 
 # ---- Advanced model -----------------------------------------------------------------------------------------
@@ -307,6 +341,26 @@ def cached_treasury_mc(inputs: tuple[str, str, str, str], margin_json: str, ts_j
     return run_book_monte_carlo(positions, receivables, snapshot, terms, MarginSettings.model_validate_json(margin_json),
                                 TreasurySettings.model_validate_json(ts_json), model, n_paths, seed, confidence,
                                 credit_mode, 0.2, wrong_way)
+
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def cached_timing_remedies(inputs: tuple[str, str, str, str], margin_json: str, ts_json: str, prices_df: pd.DataFrame,
+                           model_key: tuple, n_paths: int, seed: int, confidence: float, credit_mode: str,
+                           wrong_way: float) -> TimingGapRemedies:
+    """Same paths with draws a day earlier, and with a cash cushion held on the balance sheet."""
+    positions, receivables, terms, snapshot = _load_inputs(*inputs)
+    return timing_gap_remedies(positions, receivables, snapshot, terms, MarginSettings.model_validate_json(margin_json),
+                               TreasurySettings.model_validate_json(ts_json), cached_return_model(prices_df, *model_key),
+                               n_paths, seed, confidence, credit_mode=credit_mode, wrong_way_loading=wrong_way)
+
+
+@st.cache_data(show_spinner=False, max_entries=32)
+def cached_plan_check(inputs: tuple[str, str, str, str], margin_json: str, ts_json: str, plan_json: str) -> ContingencyPlan:
+    """The funding plan with every action also tested through the daily engine."""
+    positions, receivables, terms, snapshot = _load_inputs(*inputs)
+    return check_plan_against_daily_engine(
+        ContingencyPlan.model_validate_json(plan_json), positions, receivables, snapshot, terms,
+        MarginSettings.model_validate_json(margin_json), TreasurySettings.model_validate_json(ts_json))
 
 
 @st.cache_data(show_spinner=False, max_entries=16)

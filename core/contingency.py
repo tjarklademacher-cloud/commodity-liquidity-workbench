@@ -166,8 +166,8 @@ def build_contingency_plan(
         actions.append(FundingAction(
             key="facility", label="Increase the revolver limit (accordion)", required_usd=shortfall,
             capacity_usd=max(0.0, shocked_bb - terms.facility_limit), feasible=check >= -1e-6,
-            detail="The stressed borrowing base already exceeds the facility limit, so a higher limit is drawable "
-                   "at once.",
+            detail="The stressed borrowing base already exceeds the facility limit, so the whole increase "
+                   "could be drawn.",
             side_effect="Needs lender approval; higher commitment fees.",
         ))
     else:

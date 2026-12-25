@@ -5,6 +5,7 @@ widget state (keys prefixed `tr_`, `cr_`, `cs_`), calls cached engines and rende
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -17,11 +18,7 @@ from core.case_study_2022 import CASE_VARIANTS, COMPANY_NOTE, DATA_NOTE, LOT_MWH
 from core.credit_risk import counterparty_exposure_table
 from core.liquidity_metrics import deterministic_summary
 from core.schemas import FacilityTerms, InventoryPosition, MarketQuote, ReceivableItem
-from core.treasury_analytics import (
-    HAIRCUT_VARIANTS,
-    TreasurySettings,
-    build_book,
-)
+from core.treasury_analytics import HAIRCUT_VARIANTS, TimingGapRemedies, TreasurySettings, build_book
 from core.treasury_engine import ledger_frame
 from ui.cache import (
     cached_book_scenario,
@@ -29,20 +26,23 @@ from ui.cache import (
     cached_credit_stress,
     cached_haircut_sensitivity,
     cached_mo_frontier,
+    cached_timing_remedies,
     cached_treasury_mc,
     cached_ttf_2022,
     cached_validation,
 )
 from ui.charts import build_liquidity_fan_chart
-from ui.components import provenance_note, render_kpi_row, section_head
+from ui.components import Col, provenance_note, render_kpi_row, section_head, show_table, step_head
+from ui.motion import case_frames, case_player
 from ui.theme import (
-    PLOTLY_CONFIG,
+    money_unit,
     fmt_millions,
+    fmt_number,
     fmt_pct,
     fmt_signed_millions,
     localize_figure,
-    money_divisor,
-    money_unit,
+    plotly_config,
+    plural,
     polish_figure,
 )
 from ui.treasury_charts import (
@@ -100,7 +100,7 @@ def treasury_settings() -> TreasurySettings:
         "turnover_pct": float(ss["tr_turnover"]) / 100, "basis_vol": float(ss["tr_basis_vol"]) / 100,
         "extra_line_limit": float(ss["tr_extra_line_m"]) * 1e6, "emergency_limit": float(ss["tr_emergency_m"]) * 1e6,
         "lgd": float(ss["cr_lgd"]), "insurance_coverage": float(ss["cr_insurance"]),
-        "ewma_lambda": float(ss["tr_lambda"]),
+        "ewma_lambda": float(ss["tr_lambda"]), "start_date": ss.get("_engine_start", "2026-11-20"),
     })
 
 
@@ -156,14 +156,24 @@ def _ledger_table(f: pd.DataFrame) -> None:
             "collections", "supplier_payments", "interest", "reported_borrowing_base", "permitted",
             "revolver_drawn", "revolver_received", "revolver_repaid", "mandatory_repayment", "deficiency",
             "avg_haircut", "economic_pnl", "networth"]
-    view = f[cols].copy()
-    for c in cols[1:]:
-        if c != "avg_haircut":
-            view.loc[:, c] = view[c] / money_divisor()
-    st.dataframe(view, width="stretch", hide_index=True, height=320,
-                 column_config={c: st.column_config.NumberColumn(f"{c.replace('_', ' ').capitalize()} ({money_unit()})",
-                                                                 format="%.2f") for c in cols[1:] if c != "avg_haircut"}
-                 | {"avg_haircut": st.column_config.NumberColumn("Average haircut", format="%.3f")})
+    table = [Col("date", "Date"), *(Col(c, c.replace("_", " ").capitalize(), "money") for c in cols[1:]
+                                    if c != "avg_haircut"), Col("avg_haircut", "Average haircut", "share")]
+    show_table(f, table[:7], details=table[7:], key="tr_ledger", height=320)
+
+
+def _breach_text(df: pd.DataFrame) -> pd.DataFrame:
+    return df.assign(first_breach=[("Never" if d == "none" else d) for d in df["first_breach"]])
+
+
+_STAT_HEADERS = {"mse": "MSE", "qlike": "QLIKE", "hist_vol": "Historical volatility", "sim_vol": "Simulated volatility",
+                 "hist_skew": "Historical skew", "sim_skew": "Simulated skew",
+                 "hist_exkurt": "Historical excess kurtosis", "sim_exkurt": "Simulated excess kurtosis"}
+
+
+def _plain_table(df: pd.DataFrame) -> None:
+    """A statistics table: readable headers, three decimals."""
+    show_table(df, [Col(c, _STAT_HEADERS.get(c, str(c).replace("_", " ").capitalize()),
+                        "n3" if pd.api.types.is_numeric_dtype(df[c]) else "") for c in df.columns])
 
 
 def _scenario_run(inputs, margin: MarginSettings, ts: TreasurySettings, shocks: Mapping[str, float]):
@@ -175,7 +185,7 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
                         terms: FacilityTerms, margin: MarginSettings, prices_df: pd.DataFrame,
                         shocks: Mapping[str, float], scenario_label: str, synthetic_feed: bool) -> None:
     ss = _ss()
-    with st.expander("Treasury simulation settings", expanded=False):
+    with st.container(key="quiet_treasury").expander("Simulation settings"):
         render_treasury_settings()
         provenance_note("Defaults are illustrative and leave every existing figure unchanged: zero rates, no "
                         "minimum cash, no physical turnover, scheduled collections. Every parameter above is an "
@@ -185,57 +195,57 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
     f = ledger_frame(run)
     d = deterministic_summary(run)
 
-    section_head("Daily treasury projection under the active scenario",
+    section_head("Daily projection of the active scenario",
                  f"{scenario_label}: futures move linearly over {ts.ramp_days} business days, then hold. Each day "
                  f"starts from the previous day's closing state. Horizon {ts.horizon_days} business days.")
     render_kpi_row([
         {"label": "Minimum available liquidity", "value": fmt_signed_millions(d["min_liquidity"]),
-         "context": f"on {d['min_liquidity_date']}", "status": "breach" if d["min_liquidity"] < 0 else None,
+         "context": f"On business day {d['min_liquidity_day']}", "status": "breach" if d["min_liquidity"] < 0 else None,
          "status_text": "Below zero"},
         {"label": "Peak unfunded requirement", "value": fmt_millions(d["peak_funding"]),
-         "context": f"first breach {d['first_breach_date'] or 'none'}; {d['breach_days']} breach days",
+         "context": (f"First on business day {d['first_breach_day']}; unfunded on {plural(d['breach_days'], 'day')}"
+                     if d["first_breach_day"] else "Every day is funded"),
          "status": "breach" if d["peak_funding"] > 0 else None, "status_text": "Unfunded"},
-        {"label": "Peak cumulative VM paid", "value": fmt_millions(d["peak_cum_vm_paid"]),
-         "context": f"peak initial margin posted {fmt_millions(d['peak_im'])}"},
+        {"label": "Available liquidity today", "value": fmt_millions(run.ledger["available_liquidity"][0, 0]),
+         "context": f"Undrawn revolver {fmt_millions(run.ledger['revolver_undrawn'][0, 0])}; drawn "
+                    f"{fmt_millions(run.ledger['revolver_drawn'][0, 0])}"},
         {"label": "Economic P&L over horizon", "value": fmt_signed_millions(d["economic_pnl"]),
-         "context": "inventory + futures + trade margin - costs - credit losses"},
+         "context": "Inventory + futures + trade margin − costs − credit losses"},
+        {"label": "Peak cumulative VM paid", "value": fmt_millions(d["peak_cum_vm_paid"]),
+         "context": f"Peak initial margin posted {fmt_millions(d['peak_im'])}"},
         {"label": "Peak revolver utilization", "value": fmt_pct(d["peak_utilization"], 1),
-         "context": "drawn / permitted"},
+         "context": "Drawn / permitted"},
+        {"label": "Restricted margin collateral", "value": fmt_millions(run.ledger["restricted_cash"][0, 0]),
+         "context": "Posted initial margin; it cannot pay obligations"},
     ])
-    with st.container(key="panel_tr_path"):
-        section_head("Liquidity trajectory and borrowing base", "Top: cash and available liquidity (cash + funding "
-                     "in transit + undrawn committed availability); red bars are unfunded shortfalls. Bottom: "
-                     "reported base, permitted utilization and drawn balance.")
+    with st.container(key="panel_tr_path", height="stretch"):
+        section_head("Liquidity trajectory and borrowing base", "Red bars are unfunded days. Top: cash and available "
+                     "liquidity (cash + funding in transit + undrawn committed availability). Bottom: reported base, "
+                     "permitted utilization and drawn balance.")
         st.plotly_chart(localize_figure(build_treasury_path_chart(f, ts.min_operating_cash)), width="stretch",
-                        theme=None, config=PLOTLY_CONFIG, key="chart_tr_path")
+                        theme=None, config=plotly_config(), key="chart_tr_path")
     col_w, col_s = st.columns([1, 1], gap="medium")
     with col_w:
-        with st.container(key="panel_tr_waterfall"):
+        with st.container(key="panel_tr_waterfall", height="stretch"):
             section_head("Cash flow decomposition over the horizon",
                          "Operating, margin and financing flows from opening to closing unrestricted cash.")
-            st.plotly_chart(localize_figure(build_cash_flow_waterfall(f)), width="stretch", theme=None,
-                            config=PLOTLY_CONFIG, key="chart_tr_waterfall")
+            st.plotly_chart(localize_figure(build_cash_flow_waterfall(f)), width="stretch", height="stretch", theme=None,
+                            config=plotly_config(), key="chart_tr_waterfall")
     with col_s:
-        with st.container(key="panel_tr_haircut"):
-            section_head("Haircut sensitivity", "Minimum available liquidity under alternative collateral "
-                         "assumptions (illustrative lender behaviour), same market path.")
+        with st.container(key="panel_tr_haircut", height="stretch"):
+            section_head("Haircut sensitivity", "Minimum available liquidity; grey bars equal the static case. "
+                         "Alternative collateral assumptions (illustrative lender behaviour) on the same market path.")
             hs = cached_haircut_sensitivity(inputs, margin.model_dump_json(), ts.model_dump_json(), json.dumps(dict(shocks)))
-            st.plotly_chart(localize_figure(build_sensitivity_bars(hs)), width="stretch", theme=None,
-                            config=PLOTLY_CONFIG, key="chart_tr_haircut")
+            st.plotly_chart(localize_figure(build_sensitivity_bars(hs)), width="stretch", height="stretch", theme=None,
+                            config=plotly_config(), key="chart_tr_haircut")
     with st.expander("Haircut sensitivity table and assumptions"):
-        tab = hs.assign(min_liquidity=hs["min_liquidity"] / money_divisor(),
-                        change_vs_static=hs["change_vs_static"] / money_divisor(),
-                        peak_funding=hs["peak_funding"] / money_divisor())
-        st.dataframe(tab, width="stretch", hide_index=True, column_config={
-            "assumption": st.column_config.TextColumn("Collateral assumption"),
-            "min_liquidity": st.column_config.NumberColumn(f"Minimum liquidity ({money_unit()})", format="%.2f"),
-            "change_vs_static": st.column_config.NumberColumn(f"Change vs static ({money_unit()})", format="%.2f"),
-            "peak_funding": st.column_config.NumberColumn(f"Peak funding need ({money_unit()})", format="%.2f"),
-            "first_breach": st.column_config.TextColumn("First breach"),
-            "breach_days": st.column_config.NumberColumn("Breach days"),
-            "peak_avg_haircut": st.column_config.NumberColumn("Peak average haircut", format="%.3f")})
-        provenance_note("Static: haircut frozen at today's volatility. Dynamic: haircut = base + slope x (path EWMA "
-                        "volatility - reference), clipped to each commodity's floor and cap. Tightening adds haircut "
+        show_table(_breach_text(hs), [
+            Col("assumption", "Collateral assumption"), Col("min_liquidity", "Minimum liquidity", "money"),
+            Col("change_vs_static", "Change vs. static", "signed"), Col("peak_funding", "Peak funding need", "money"),
+            Col("first_breach", "First day short"), Col("breach_days", "Days short", "int")],
+            details=[Col("peak_avg_haircut", "Peak average haircut", "share")], key="tr_haircuts")
+        provenance_note("Static: haircut frozen at today's volatility. Dynamic: haircut = base + slope × (path EWMA "
+                        "volatility − reference), clipped to each commodity's floor and cap. Tightening adds haircut "
                         "points over the ramp. Contractual limit caps the increase per redetermination. When the "
                         "borrowing base already exceeds the commitment, haircut changes do not move availability. "
                         + "; ".join(HAIRCUT_VARIANTS))
@@ -254,52 +264,58 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
     section_head("Path-dependent Monte Carlo through the daily engine",
                  f"{mc.n_paths:,} simulated paths, {METHOD_LABELS[mc.method]}, {ss['tr_window']} calibration, "
                  f"seed {mc.seed}, horizon {mc.horizon_days} business days, credit outcomes {mc.credit_mode}.")
-    lo, hi = m.prob_breach_interval
+    lo, hi = m.prob_out_of_liquidity_interval
     render_kpi_row([
-        {"label": "Probability of a liquidity breach", "value": fmt_pct(m.prob_breach, 1),
-         "context": f"95% sampling interval {fmt_pct(lo, 1)} to {fmt_pct(hi, 1)}; threshold: cash below "
-                    f"{fmt_millions(m.breach_threshold)}"},
+        {"label": f"Out of liquidity within {mc.horizon_days} business days, from today's prices",
+         "value": fmt_pct(m.prob_out_of_liquidity, 1),
+         "context": f"Paths where cash plus undrawn credit falls below zero; 95% sampling interval {fmt_pct(lo, 1)} "
+                    f"to {fmt_pct(hi, 1)}"},
         {"label": f"Liquidity-at-Risk {m.confidence:.0%}", "value": fmt_millions(m.lar),
-         "context": f"deterioration from {fmt_millions(m.baseline_liquidity)}; interval "
+         "context": f"Deterioration from {fmt_millions(m.baseline_liquidity)}; interval "
                     f"{fmt_millions(m.lar_interval[0])} to {fmt_millions(m.lar_interval[1])}"},
         {"label": "Expected liquidity shortfall", "value": fmt_millions(m.els),
-         "context": f"mean deterioration beyond LaR {m.confidence:.0%}"},
+         "context": "Mean fall in liquidity on the paths beyond that level"},
         {"label": "Funding need p95 / p99", "value": f"{fmt_millions(m.funding_p95)} / {fmt_millions(m.funding_p99)}",
-         "context": f"expected unfunded {fmt_millions(m.expected_unfunded)}"},
+         "context": f"Expected unfunded {fmt_millions(m.expected_unfunded)}"},
         {"label": "Median minimum liquidity", "value": fmt_signed_millions(m.min_liquidity_median),
          "context": f"5th percentile {fmt_signed_millions(m.min_liquidity_p05)}"},
     ])
+    render_timing_gap(cached_timing_remedies(
+        inputs, margin.model_dump_json(), ts.model_dump_json(), prices_df, model_key(), int(ss["tr_paths"]),
+        int(ss["tr_seed"]), float(ss["tr_conf"]), ss["tr_credit"], float(ss["tr_wrongway"])), mc)
     days = list(range(mc.horizon_days + 1))
     col_f, col_s2 = st.columns([2.1, 1], gap="medium")
     with col_f:
-        with st.container(key="panel_tr_fan"):
+        with st.container(key="panel_tr_fan", height="stretch"):
             section_head("Available liquidity by day", "Percentiles across paths; each path carries its own state.")
             st.plotly_chart(localize_figure(build_liquidity_fan_chart(days, mc.liquidity_fan,
                                                                       "Available liquidity (USD M)")),
-                            width="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_tr_fan")
+                            width="stretch", height="stretch", theme=None, config=plotly_config(), key="chart_tr_fan")
     with col_s2:
-        with st.container(key="panel_tr_surv"):
-            section_head("Liquidity survival", "Share of paths with no breach by each day.")
-            st.plotly_chart(polish_figure(build_survival_chart(m.survival_curve)), width="stretch", theme=None, config=PLOTLY_CONFIG,
+        with st.container(key="panel_tr_surv", height="stretch"):
+            section_head("Liquidity survival", "Share of paths that still have liquidity by each day. Dotted: paths "
+                         "whose cash never fell below the minimum.")
+            st.plotly_chart(polish_figure(build_survival_chart(
+                m.liquidity_survival_curve, m.survival_curve)), width="stretch", height="stretch", theme=None, config=plotly_config(),
                             key="chart_tr_surv")
     col_a, col_b = st.columns(2, gap="medium")
     with col_a:
-        with st.container(key="panel_tr_fund"):
+        with st.container(key="panel_tr_fund", height="stretch"):
             section_head("Peak funding requirement distribution", "Largest unfunded shortfall on each path.")
             st.plotly_chart(localize_figure(build_distribution_chart(mc.funding_samples, m.funding_p95,
                                                                      "Peak unfunded requirement (USD M)", "p95")),
-                            width="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_tr_fund")
+                            width="stretch", height="stretch", theme=None, config=plotly_config(), key="chart_tr_fund")
     with col_b:
-        with st.container(key="panel_tr_det"):
+        with st.container(key="panel_tr_det", height="stretch"):
             section_head("Liquidity deterioration distribution",
                          "Baseline available liquidity minus the path minimum; LaR is the marked quantile.")
             st.plotly_chart(localize_figure(build_distribution_chart(mc.deterioration_samples, m.lar,
                                                                      "Deterioration (USD M)", "LaR")),
-                            width="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_tr_det")
+                            width="stretch", height="stretch", theme=None, config=plotly_config(), key="chart_tr_det")
     if m.tail_decomposition:
-        tail = pd.DataFrame([{"Driver (tail paths, at the path minimum)": k, f"Change ({money_unit()})": v / money_divisor()}
-                             for k, v in m.tail_decomposition.items()])
-        st.dataframe(tail, width="stretch", hide_index=True)
+        show_table(pd.DataFrame([(k.capitalize(), v) for k, v in m.tail_decomposition.items()],
+                                columns=["driver", "change"]), [
+            Col("driver", "Driver (worst paths, at their lowest point)"), Col("change", "Change", "signed")])
     notes = ("Probabilities come from the calibrated stochastic model and carry sampling error; they are model "
              "estimates, not frequencies of real events. " + " ".join(mc.notes))
     if synthetic_feed:
@@ -325,9 +341,9 @@ def render_validation(prices_df: pd.DataFrame, inputs: tuple[str, str, str, str]
         v = cached_validation(prices_df, inputs[0], inputs[3], ss["tr_method"], int(window), float(ss["tr_conf"]))
     bt = v["backtest"]
     render_kpi_row([
-        {"label": "Forecasts", "value": f"{bt.n_forecasts:,}", "context": f"rolling {bt.window}-day calibration"},
+        {"label": "Forecasts", "value": f"{bt.n_forecasts:,}", "context": f"Rolling {bt.window}-day calibration"},
         {"label": "Exceptions", "value": f"{bt.exceptions} (expected {bt.expected:.1f})",
-         "context": f"one-day hedge P&L loss beyond the {bt.level:.0%} quantile"},
+         "context": f"One-day hedge P&L loss beyond the {bt.level:.0%} quantile"},
         {"label": "Kupiec p-value", "value": f"{bt.kupiec_p:.3f}", "context": "H0: correct exception rate"},
         {"label": "Independence p-value", "value": f"{bt.independence_p:.3f}", "context": "H0: no clustering"},
     ])
@@ -336,13 +352,48 @@ def render_validation(prices_df: pd.DataFrame, inputs: tuple[str, str, str, str]
     c1, c2 = st.columns(2, gap="medium")
     with c1:
         section_head("Volatility forecast accuracy", "One-day-ahead variance vs squared return; lower is better.")
-        st.dataframe(v["vol_eval"], width="stretch", hide_index=True)
+        _plain_table(v["vol_eval"])
     with c2:
         section_head("Simulated vs historical one-day moments",
                      f"Largest correlation gap {v['corr_gap']:.3f}. Excess kurtosis above zero means fat tails.")
-        st.dataframe(v["moments"].round(3), width="stretch", hide_index=True)
+        _plain_table(v["moments"])
     provenance_note("A more complex model is not automatically better: compare exception counts, QLIKE and tail "
                     "moments, and treat small samples (under five expected exceptions) as inconclusive.")
+
+
+def render_timing_gap(rem: TimingGapRemedies, mc) -> None:
+    """The operational finding: cash arrives late although credit is available, with tested remedies."""
+    if rem.base <= 0:
+        return
+    m, n = mc.metrics, mc.n_paths
+    with st.container(key="panel_tr_timing"):
+        section_head("Cash timing gap", f"Cash is below {fmt_millions(m.breach_threshold)} on at least one day while "
+                     "credit is still available. This is an operational finding, not a lack of liquidity.")
+        cards = [{"label": f"Cash timing gap within {mc.horizon_days} business days, from today's prices",
+                  "value": fmt_pct(rem.base, 1), "context": f"Share of {n:,} paths; 95% of paths have a gap of at most "
+                                                            f"{fmt_millions(m.timing_gap_p95)}"}]
+        if rem.day_earlier is not None:
+            cards.append({"label": "If revolver draws arrive a day earlier", "value": fmt_pct(rem.day_earlier, 1),
+                          "context": f"Notice of {rem.delay_days - 1} instead of {rem.delay_days} business "
+                                     f"{'day' if rem.delay_days == 1 else 'days'}"})
+        if rem.cushion_usd is not None:
+            cards.append({"label": f"If {fmt_millions(rem.cushion_usd)} more is held as cash",
+                          "value": fmt_pct(rem.cushion_result, 1),
+                          "context": f"Smallest whole million drawn in advance that brings the share to "
+                                     f"{rem.target:.0%} or less; total liquidity is unchanged"})
+        render_kpi_row(cards)
+        if mc.metrics.prob_timing_gap > 0 and treasury_settings().sweep_surplus:
+            provenance_note("Why it happens: surplus cash is swept to the revolver each day, and a later margin call "
+                            "has to draw it back. The draw settles after the notice period, so cash is short in between.")
+
+
+def day_by_day_reason(ts: TreasurySettings) -> str:
+    """One sentence on why the daily figures differ from the static headline."""
+    delay = ts.drawdown_delay_days
+    draw = ("lets revolver draws arrive the same day" if delay == 0 else
+            f"lets revolver draws arrive {delay} business {'day' if delay == 1 else 'days'} after the request")
+    return (f"The headline settles everything at once; this engine spreads the move over {ts.ramp_days} business days, "
+            f"{draw} and posts initial margin on whole contracts, so its figures differ.")
 
 
 def render_overview_projection(positions, receivables, snapshot, terms, margin, prices_df, inputs, shocks) -> None:
@@ -353,24 +404,18 @@ def render_overview_projection(positions, receivables, snapshot, terms, margin, 
     mc = cached_treasury_mc(inputs, margin.model_dump_json(), ts.model_dump_json(), prices_df, model_key(),
                             int(ss["tr_paths"]), int(ss["tr_seed"]), float(ss["tr_conf"]), ss["tr_credit"],
                             float(ss["tr_wrongway"]))
-    L = run.ledger
-    with st.container(key="panel_overview_treasury"):
-        section_head("Daily treasury projection",
-                     f"Path-dependent engine, {ts.horizon_days} business days. Restricted margin collateral is "
-                     "posted initial margin; it is not available to pay obligations.")
+    with st.container(key="overview_treasury"):
+        step_head(None, "And day by day?", day_by_day_reason(ts))
         render_kpi_row([
-            {"label": "Available liquidity today", "value": fmt_millions(L["available_liquidity"][0, 0]),
-             "context": f"undrawn revolver {fmt_millions(L['revolver_undrawn'][0, 0])}; drawn "
-                        f"{fmt_millions(L['revolver_drawn'][0, 0])}"},
-            {"label": "Restricted margin collateral", "value": fmt_millions(L["restricted_cash"][0, 0]),
-             "context": f"peak in scenario {fmt_millions(d['peak_im'])}"},
-            {"label": "Minimum projected liquidity", "value": fmt_signed_millions(d["min_liquidity"]),
-             "context": f"active scenario, {d['min_liquidity_date']}",
+            {"label": "Lowest liquidity in this scenario", "value": fmt_signed_millions(d["min_liquidity"]),
+             "context": f"On business day {d['min_liquidity_day']}: cash, funds in transit and undrawn revolver",
              "status": "breach" if d["min_liquidity"] < 0 else None, "status_text": "Below zero"},
-            {"label": "Peak funding requirement", "value": fmt_millions(d["peak_funding"]),
-             "context": f"active scenario; simulated p95 {fmt_millions(mc.metrics.funding_p95)}"},
-            {"label": "Probability of a breach", "value": fmt_pct(mc.metrics.prob_breach, 1),
-             "context": f"{mc.n_paths:,} simulated paths, {METHOD_LABELS[mc.method]}"},
+            {"label": "Largest unfunded day in this scenario", "value": fmt_millions(d["peak_funding"]),
+             "context": f"First unfunded day: business day {d['first_breach_day']}" if d["first_breach_day"]
+                        else f"Every day is funded over {ts.horizon_days} business days"},
+            {"label": f"Out of liquidity within {mc.horizon_days} business days, from today's prices",
+             "value": fmt_pct(mc.metrics.prob_out_of_liquidity, 1),
+             "context": f"Share of {mc.n_paths:,} simulated paths where cash plus undrawn credit falls below zero"},
         ])
 
 
@@ -390,51 +435,45 @@ def render_credit_tab(inputs, positions, receivables, snapshot, terms, margin, p
     top = table.iloc[0] if len(table) else None
     render_kpi_row([
         {"label": "Receivable exposure", "value": fmt_millions(total),
-         "context": f"overdue {fmt_millions(table['overdue'].sum())}"},
+         "context": f"Overdue {fmt_millions(table['overdue'].sum())}"},
         {"label": "Largest counterparty", "value": fmt_pct(top["share"], 1) if top is not None else "n/a",
          "context": top["counterparty"] if top is not None else ""},
         {"label": "Expected credit loss, one year", "value": fmt_millions(table["ecl"].sum()),
-         "context": "PD x LGD x uninsured exposure (illustrative PDs)"},
-        {"label": "Insured exposure", "value": fmt_millions(table["insured"].sum()),
-         "context": "claims paid after the claim delay, not at default"},
+         "context": "PD × LGD × uninsured exposure (illustrative PDs)"},
+        *([{"label": "Insured exposure", "value": fmt_millions(table["insured"].sum()),
+            "context": "Claims paid after the claim delay, not at default"}] if table["insured"].sum() > 0 else []),
     ])
     col_t, col_c = st.columns([1.4, 1], gap="medium")
     with col_t:
-        with st.container(key="panel_cr_table"):
+        with st.container(key="panel_cr_table", height="stretch"):
             section_head("Counterparty exposure and expected credit loss",
                          "Rating bucket is an illustrative mapping from the ledger's investment-grade flag "
-                         "(BBB / BB); it is not an assessment of any named company.")
-            view = table[["counterparty", "rating", "exposure", "share", "overdue", "insured", "pd_annual", "lgd", "ecl"]]
-            view = view.assign(exposure=view["exposure"] / money_divisor(), overdue=view["overdue"] / money_divisor(),
-                               insured=view["insured"] / money_divisor(), ecl=view["ecl"] / money_divisor())
-            st.dataframe(view, width="stretch", hide_index=True, column_config={
-                "share": st.column_config.NumberColumn("Share", format="%.3f"),
-                "pd_annual": st.column_config.NumberColumn("PD (1 year)", format="%.4f"),
-                **{c: st.column_config.NumberColumn(f"{c.capitalize()} ({money_unit()})", format="%.2f")
-                   for c in ("exposure", "overdue", "insured", "ecl")}})
+                         f"(BBB / BB); it is not an assessment of any company. {money_unit()}.")
+            show_table(table, [
+                Col("counterparty", "Buyer"), Col("rating", "Rating"), Col("exposure", "Exposure", "money"),
+                Col("overdue", "Overdue", "money"), Col("ecl", "Expected loss", "money")],
+                details=[Col("share", "Share", "share"), Col("insured", "Insured", "money"),
+                Col("pd_annual", "Default probability (1 year)", "pct"), Col("lgd", "Loss given default", "share")],
+                key="cr_buyers", units=False)
     with col_c:
-        with st.container(key="panel_cr_chart"):
+        with st.container(key="panel_cr_chart", height="stretch"):
             section_head("Exposure concentration", "Insured and uninsured receivables by counterparty.")
             st.plotly_chart(localize_figure(build_exposure_chart(table)), width="stretch", theme=None,
-                            config=PLOTLY_CONFIG, key="chart_cr_exposure")
-    with st.container(key="panel_cr_stress"):
+                            config=plotly_config(), key="chart_cr_exposure")
+    with st.container(key="panel_cr_stress", height="stretch"):
         section_head("Deterministic credit stress under the active market scenario",
                      "Hypothetical delays, downgrades and defaults applied to the daily engine. Delays move cash "
                      "later without a loss; defaults create claims and losses; downgrades remove eligibility.")
         stress = cached_credit_stress(inputs, margin.model_dump_json(), ts.model_dump_json(), json.dumps(dict(shocks)))
-        view = stress.copy()
-        for c in ("min_liquidity", "change_vs_no_stress", "peak_funding", "credit_loss", "min_receivable_contribution"):
-            view.loc[:, c] = view[c] / money_divisor()
-        st.dataframe(view, width="stretch", hide_index=True, column_config={
-            "scenario": st.column_config.TextColumn("Scenario (hypothetical)"),
-            "first_breach": st.column_config.TextColumn("First breach"),
-            "breach_days": st.column_config.NumberColumn("Breach days"),
-            **{c: st.column_config.NumberColumn(f"{c.replace('_', ' ').capitalize()} ({money_unit()})", format="%.2f")
-               for c in ("min_liquidity", "change_vs_no_stress", "peak_funding", "credit_loss",
-                         "min_receivable_contribution")}})
+        show_table(_breach_text(stress), [
+            Col("scenario", "Scenario (hypothetical)"), Col("min_liquidity", "Minimum liquidity", "money"),
+            Col("change_vs_no_stress", "Change", "signed"), Col("peak_funding", "Peak funding need", "money"),
+            Col("credit_loss", "Credit loss", "money"), Col("first_breach", "First day short"),
+            Col("breach_days", "Days short", "int")], details=[
+            Col("min_receivable_contribution", "Lowest receivable collateral", "money")], key="cr_stress")
         provenance_note("A delay that ends after the day of minimum liquidity does not change the minimum; it can "
                         "still change the peak funding need and the borrowing base.")
-    with st.container(key="panel_cr_mc"):
+    with st.container(key="panel_cr_mc", height="stretch"):
         section_head("Deterministic versus probabilistic credit",
                      "Same simulated market paths with scheduled collections and with simulated defaults, delays "
                      "and downgrades (one-factor model, asset correlation 0.2, wrong-way loading from the Treasury "
@@ -444,14 +483,15 @@ def render_credit_tab(inputs, positions, receivables, snapshot, terms, margin, p
         sched = cached_treasury_mc(*args, "scheduled", 0.0)
         sim = cached_treasury_mc(*args, "simulated", float(ss["tr_wrongway"]))
         render_kpi_row([
-            {"label": "P(breach), scheduled collections", "value": fmt_pct(sched.metrics.prob_breach, 1),
-             "context": f"funding p95 {fmt_millions(sched.metrics.funding_p95)}"},
-            {"label": "P(breach), simulated credit", "value": fmt_pct(sim.metrics.prob_breach, 1),
-             "context": f"funding p95 {fmt_millions(sim.metrics.funding_p95)}"},
+            *({"label": f"Out of liquidity within {r.horizon_days} business days, {what}",
+               "value": fmt_pct(r.metrics.prob_out_of_liquidity, 1),
+               "context": f"From today's prices; cash timing gap on {fmt_pct(r.metrics.prob_timing_gap, 1)} of paths, "
+                          f"funding p95 {fmt_millions(r.metrics.funding_p95)}"}
+              for r, what in ((sched, "scheduled collections"), (sim, "simulated credit"))),
             {"label": "Mean realized credit loss", "value": fmt_millions(sim.metrics.credit_loss_mean),
-             "context": f"over {sim.horizon_days} business days, simulated"},
+             "context": f"Over {sim.horizon_days} business days, simulated"},
         ])
-        provenance_note("Default probabilities are illustrative (rating table in core/treasury_schemas.py), "
+        provenance_note("Default probabilities are illustrative (an assumed table by rating), "
                         "converted to the horizon under constant hazard. This is not an IFRS 9 model.")
 
 
@@ -462,16 +502,23 @@ def render_mo_frontier(inputs, margin: MarginSettings, prices_df: pd.DataFrame, 
         section_head("Economic risk against funding need (stochastic frontier)",
                      "Each hedge ratio runs the same simulated paths (common random numbers) through the daily "
                      "engine. Lower-left is better on both axes; no ratio is optimal in general.")
-        st.slider("Maximum acceptable probability of a liquidity breach", 0.0, 1.0, step=0.05, key="hf_max_breach")
+        st.slider("Maximum acceptable share of paths short of cash", 0.0, 1.0, step=0.05, key="hf_max_breach")
         df = cached_mo_frontier(inputs, margin.model_dump_json(), ts.model_dump_json(), prices_df, model_key(), scope,
                                 min(500, int(ss["tr_paths"])), int(ss["tr_seed"]), float(ss["hf_max_breach"]), None)
         st.plotly_chart(localize_figure(build_pareto_frontier_chart(df)), width="stretch", theme=None,
-                        config=PLOTLY_CONFIG, key="chart_mo_frontier")
-        view = df.copy()
-        for c in ("pnl_mean", "pnl_sd", "economic_downside", "economic_tail_mean", "funding_p95", "els", "lar",
-                  "opening_im", "transaction_cost"):
-            view.loc[:, c] = view[c] / money_divisor()
-        st.dataframe(view, width="stretch", hide_index=True)
+                        config=plotly_config(), key="chart_mo_frontier")
+        show_table(df.assign(label=df["label"].str.capitalize(), pareto=["Yes" if p else "No" for p in df["pareto"]],
+                             feasible=["Yes" if p else "No" for p in df["feasible"]]), [
+            Col("hedge_ratio", "Hedge ratio", "ratio"), Col("label", "Choice", width="medium"),
+            Col("economic_downside", "5% quantile loss", "money"), Col("funding_p95", "Funding need p95", "money"),
+            Col("prob_breach", "Paths short of cash", "share"), Col("pareto", "Efficient"),
+            Col("feasible", "Within limit")], details=[
+            Col("pnl_mean", "Mean P&L", "signed"), Col("pnl_sd", "P&L deviation", "money"),
+            Col("economic_tail_mean", "Mean loss beyond 5%", "money"), Col("els", "Expected shortfall", "money"),
+            Col("lar", "Liquidity-at-Risk", "money"),
+            Col("peak_utilization_mean", "Mean peak utilization", "share"),
+            Col("opening_im", "Opening initial margin", "money"),
+            Col("transaction_cost", "Transaction cost", "money")], key="hf_frontier", height="content")
         provenance_note("Economically conservative: smallest 5% quantile loss among feasible ratios. Liquidity "
                         "conservative: smallest 95th percentile funding need. Balanced: smallest larger-of-two "
                         "scaled objectives (a minimax rule). These labels depend on the horizon, return model, "
@@ -479,7 +526,7 @@ def render_mo_frontier(inputs, margin: MarginSettings, prices_df: pd.DataFrame, 
 
 
 def _eur(v: float | None) -> str:
-    return "n/a" if v is None else f"{'-' if v < 0 else ''}EUR {abs(v) / 1e6:,.2f}M"
+    return "n/a" if v is None else fmt_number(v / 1e6, prefix="EUR ", suffix="M")
 
 
 def _load_case() -> None:
@@ -501,14 +548,16 @@ def render_case_study_tab() -> None:
     with c3:
         st.slider("Hedge ratio of stored gas", 0.0, 1.0, step=0.1, key="cs_hedge")
     if not ss.get("cs_loaded"):
-        st.button("Load observed 2022 TTF prices and run the case study", key="cs_load_btn", on_click=_load_case)
+        st.button("Load observed 2022 TTF prices and run the case study", key="cs_load_btn", on_click=_load_case,
+                  type="primary")
         provenance_note("Prices are fetched from Yahoo Finance on request and cached for a day.")
         return
     try:
         with st.spinner("Fetching observed TTF prices"):
             observed = cached_ttf_2022()
     except Exception as exc:  # noqa: BLE001 - any vendor failure means no case study, never synthetic data
-        st.info(f"Observed TTF data could not be loaded ({type(exc).__name__}). The case study needs the observed "
+        logging.getLogger("workbench.data").warning("TTF history failed: %s", exc)
+        st.info("Observed TTF data could not be loaded. The case study needs the observed "
                 "series and does not substitute synthetic prices. Try again later or use a connection with internet "
                 "access.")
         return
@@ -520,13 +569,13 @@ def render_case_study_tab() -> None:
     comb = tab[tab["variant"] == "Combined adverse"].iloc[0]
     render_kpi_row([
         {"label": "Peak TTF price", "value": f"EUR {float(np.max(res['prices'])):,.0f}/MWh",
-         "context": f"opening {float(res['prices'][0]):,.0f}; observed"},
+         "context": f"Opening {float(res['prices'][0]):,.0f}; observed"},
         {"label": "Economic P&L, static case", "value": _eur(static["economic_pnl"]),
-         "context": "hedged: inventory gain offsets futures loss"},
+         "context": "Hedged: inventory gain offsets futures loss"},
         {"label": "Peak cumulative VM paid", "value": _eur(static["peak_cum_vm_paid"]),
-         "context": "cash paid to the clearing house"},
+         "context": "Cash paid to the clearing house"},
         {"label": "Peak funding need, combined adverse", "value": _eur(comb["peak_funding"]),
-         "context": f"static financing {_eur(static['peak_funding'])}",
+         "context": f"Static financing {_eur(static['peak_funding'])}",
          "status": "breach" if comb["peak_funding"] > 0 else None, "status_text": "Unfunded"},
     ])
     with st.container(key="panel_cs_table"):
@@ -534,31 +583,35 @@ def render_case_study_tab() -> None:
                      f"Stored gas {a.storage_mwh / 1e6:,.1f} TWh, short futures in lots of {LOT_MWH:,.0f} MWh "
                      f"(illustrative lot), revolver EUR {a.commitment / 1e6:,.0f}M with EUR {a.opening_drawn / 1e6:,.0f}M "
                      f"drawn, weekly borrowing base, IM reviewed every {a.im_review_days} days.")
-        view = tab[["variant", "min_liquidity", "min_liquidity_date", "peak_funding", "first_breach_date",
-                    "breach_days", "economic_pnl", "peak_cum_vm_paid", "peak_im", "credit_loss", "peak_vol"]].copy()
-        for c in ("min_liquidity", "peak_funding", "economic_pnl", "peak_cum_vm_paid", "peak_im", "credit_loss"):
-            view.loc[:, c] = view[c] / 1e6
-        st.dataframe(view, width="stretch", hide_index=True, column_config={
-            **{c: st.column_config.NumberColumn(f"{c.replace('_', ' ').capitalize()} (EUR M)", format="%.2f")
-               for c in ("min_liquidity", "peak_funding", "economic_pnl", "peak_cum_vm_paid", "peak_im",
-                         "credit_loss")},
-            "peak_vol": st.column_config.NumberColumn("Peak EWMA vol", format="%.2f")})
+        show_table(tab, [
+            Col("variant", "Variant"), Col("min_liquidity", "Minimum liquidity", "eur"),
+            Col("peak_funding", "Peak funding need", "eur"), Col("first_breach_date", "First day short"),
+            Col("breach_days", "Days short", "int"), Col("economic_pnl", "Economic P&L", "eur")], details=[
+            Col("min_liquidity_date", "Date of minimum"), Col("peak_cum_vm_paid", "Peak variation margin paid", "eur"),
+            Col("peak_im", "Peak initial margin", "eur"), Col("credit_loss", "Credit loss", "eur"),
+            Col("peak_vol", "Peak volatility", "ratio")], key="cs_variants")
         st.download_button("Download variant table (CSV, EUR)", tab.to_csv(index=False).encode(),
                            "case_study_2022.csv", "text/csv", key="dl_cs_table")
-    sel = st.selectbox("Variant for the price and margin chart", list(CASE_VARIANTS), index=5, key="cs_variant")
+    sel = st.selectbox("Variant for the charts below", list(CASE_VARIANTS), index=5, key="cs_variant")
+    with st.container(key="panel_cs_player"):
+        section_head("Play the year", "Price, cumulative margin and cash move together, day by day. The dashed line "
+                     "marks the first day the merchant cannot pay.")
+        led = res["ledgers"][sel]
+        case_player(case_frames(res["dates"], res["prices"], led["cum_vm"], led["cash"], _eur),
+                    stamp=f"{sel}|{ss['cs_alt_line_m']}|{ss['cs_cash_m']}|{ss['cs_hedge']}", key="cs_player")
     with st.container(key="panel_cs_price"):
         section_head("Observed price, synthetic physical price and margin", "TTF=F is observed; the physical price "
                      "at the storage site uses a synthetic mean-reverting basis and is shown only for variants with "
                      "basis risk.")
         basis = res["basis_path"] if "basis" in sel.lower() or "Combined" in sel else None
         st.plotly_chart(polish_figure(build_case_price_chart(res["dates"], res["prices"], basis, res["ledgers"][sel])),
-                        width="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_cs_price")
+                        width="stretch", theme=None, config=plotly_config(), key="chart_cs_price")
     with st.container(key="panel_cs_liq"):
         section_head("Unrestricted cash after same-day funding", "Below zero is an unfunded obligation.")
         st.plotly_chart(polish_figure(build_case_liquidity_chart(res["dates"], res["ledgers"],
                                                    [CASE_VARIANTS[0], CASE_VARIANTS[2], CASE_VARIANTS[5],
                                                     CASE_VARIANTS[6]])),
-                        width="stretch", theme=None, config=PLOTLY_CONFIG, key="chart_cs_liq")
+                        width="stretch", theme=None, config=plotly_config(), key="chart_cs_liq")
     ledger = pd.DataFrame({"date": res["dates"].strftime("%Y-%m-%d"), "ttf_close": res["prices"],
                            **{k: v for k, v in res["ledgers"][sel].items()}})
     st.download_button("Download ledger for the selected variant (CSV, EUR)", ledger.to_csv(index=False).encode(),

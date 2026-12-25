@@ -4,8 +4,9 @@ sensitivity, Monte Carlo through the daily engine.
 The adapter maps the existing inputs (InventoryPosition, ReceivableItem, FacilityTerms, MarginSettings) into
 the instrument-agnostic engine. Mapping choices (all disclosed in the UI):
 - One counterparty per receivable row. Rating bucket is illustrative: investment grade -> BBB, otherwise BB,
-  with the illustrative PD table in `treasury_schemas`. This is not an assessment of any named company.
-- Collections follow the existing ledger's rule: current invoices fall due after the invoice terms, overdue
+  with the illustrative PD table in `treasury_schemas`. The default buyers are fictional.
+- Collections follow the existing ledger's rule: current invoices are paid on their own due date, or after the
+  global invoice terms if none is given; overdue
   invoices are paid after the overdue delay, invoices past the aging limit are not collected in the horizon.
 - Haircut policy per commodity from `CommoditySpec` (base, volatility slope, reference vol, unhedged penalty,
   floor and cap) under the haircut-only convention, so day-0 eligible inventory equals the legacy figure.
@@ -59,6 +60,7 @@ class TreasurySettings(BaseModel):
     revolver_rate: float = Field(default=0.0, ge=0.0, le=0.5)
     commitment_fee: float = Field(default=0.0, ge=0.0, le=0.05)
     drawdown_delay_days: int = Field(default=1, ge=0, le=10)
+    start_date: str = Field(default="2026-11-20", pattern=r"^\d{4}-\d{2}-\d{2}$")     # day 0 of the calendar
     redetermination_days: int = Field(default=1, ge=1, le=20)
     cure_grace_days: int = Field(default=2, ge=0, le=20)
     sweep_surplus: bool = True
@@ -116,7 +118,8 @@ def build_book(positions: Sequence[InventoryPosition], receivables: Sequence[Rec
             commodity_loading=0.0, industry=r.commodity, lgd=ts.lgd, insurance_coverage=ts.insurance_coverage,
             claim_delay_days=ts.insurance_claim_days))
         invs.append(Invoice(counterparty_id=f"cp{i}", amount=r.gross_amount, days_past_due=r.days_past_due,
-                            due_in_days=0 if overdue else ts.invoice_terms_days, commodity=r.commodity))
+                            due_in_days=0 if overdue else (
+                                ts.invoice_terms_days if r.due_in_days is None else r.due_in_days), commodity=r.commodity))
     trades: list[PhysicalTrade] = []
     if ts.turnover_pct > 0:
         cps.append(Counterparty(id="pool", name=POOL_BUYER, rating="BBB", industry="diversified", lgd=ts.lgd))
@@ -192,13 +195,13 @@ def _with_pct_margin(cfg: TreasuryConfig, f0: Mapping[str, float], ts: TreasuryS
 
 
 def scenario_market(positions: Sequence[InventoryPosition], snapshot: Mapping[str, MarketQuote],
-                    ts: TreasurySettings, shocks: Mapping[str, float], start: str = "2026-11-20") -> MarketPaths:
+                    ts: TreasurySettings, shocks: Mapping[str, float]) -> MarketPaths:
     """Deterministic path: futures move linearly to the shock over `ramp_days`, then stay flat; volatility
     follows max(EWMA of the path, opening vol scaled up linearly to `vol_multiplier`); basis moves to
     `basis_shock` over the same ramp. Scenario values, not forecasts."""
     tick = [p.ticker for p in positions]
     h = ts.horizon_days
-    dates = business_dates(start, h)
+    dates = business_dates(ts.start_date, h)
     f0 = np.array([snapshot[t].spot_price for t in tick])
     sh = np.array([shocks.get(t, 0.0) for t in tick])
     frac = np.minimum(1.0, np.arange(h + 1) / ts.ramp_days)[:, None]
@@ -292,7 +295,7 @@ def run_book_monte_carlo(positions, receivables, snapshot, terms, margin, ts: Tr
     f0 = np.array([snapshot[t].spot_price for t in tick])
     front = price_paths(f0, rets, model.return_type)
     front = np.maximum(front, 0.0)
-    dates = business_dates("2026-11-20", h)
+    dates = business_dates(ts.start_date, h)
     vol0 = np.array([snapshot[t].realized_vol_30d for t in tick])
     basis = None
     if ts.basis_vol > 0 or ts.basis_shock != 0:
@@ -366,3 +369,52 @@ def credit_stress_table(positions, receivables, snapshot, terms, margin, ts: Tre
                      "first_breach": d["first_breach_date"] or "none", "breach_days": d["breach_days"],
                      "min_receivable_contribution": float(run.ledger["receivable_contribution"][0].min())})
     return pd.DataFrame(rows)
+
+
+class TimingGapRemedies(BaseModel):
+    """What each remedy does to the share of paths with a cash timing gap (same paths, one change at a time)."""
+
+    base: float
+    delay_days: int
+    day_earlier: float | None = None           # draws arrive one day sooner
+    cushion_usd: float | None = None           # smallest whole USD 1M drawn in advance and held as cash
+    cushion_result: float | None = None
+    target: float = 0.05
+
+
+def timing_gap_remedies(positions, receivables, snapshot, terms: FacilityTerms, margin, ts: TreasurySettings,
+                        model: ReturnModel, n_paths: int = 500, seed: int = 31, confidence: float = 0.95,
+                        target: float = 0.05, max_cushion_millions: int = 25, **credit) -> TimingGapRemedies:
+    """Re-run the same simulated paths with draws one day earlier, and with a cash cushion.
+
+    The cushion is drawn on the revolver today and held as cash, so total liquidity is unchanged and only its
+    form differs. Raising `min_operating_cash` instead would raise the bar without holding more cash, because
+    the sweep target would stay at the opening balance; that is not a remedy.
+    """
+    def share(t: FacilityTerms, s: TreasurySettings) -> float:
+        return run_book_monte_carlo(positions, receivables, snapshot, t, margin, s, model, n_paths, seed, confidence,
+                                    **credit).metrics.prob_timing_gap
+
+    base = share(terms, ts)
+    out: dict[str, float | None] = {}
+    if ts.drawdown_delay_days > 0:
+        sooner = TreasurySettings.model_validate(
+            {**ts.model_dump(), "drawdown_delay_days": ts.drawdown_delay_days - 1})
+        out["day_earlier"] = share(terms, sooner)
+    room = int(min(max_cushion_millions, (terms.facility_limit - terms.drawn_revolver) // 1e6))
+
+    def with_cushion(m: int) -> float:
+        t = FacilityTerms.model_validate({**terms.model_dump(), "unrestricted_cash": terms.unrestricted_cash + m * 1e6,
+                                          "drawn_revolver": terms.drawn_revolver + m * 1e6})
+        return share(t, ts)
+
+    if base > target and room >= 1 and with_cushion(room) <= target:
+        lo, hi = 0, room
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if with_cushion(mid) <= target:
+                hi = mid
+            else:
+                lo = mid
+        out["cushion_usd"], out["cushion_result"] = hi * 1e6, with_cushion(hi)
+    return TimingGapRemedies(base=base, delay_days=ts.drawdown_delay_days, target=target, **out)

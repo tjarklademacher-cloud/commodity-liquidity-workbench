@@ -67,6 +67,9 @@ class MarketLoadResult(BaseModel):
     as_of_date: str
     used_fallback: bool = False
     status_message: str = ""
+    # Per commodity where the prices come from, and which ones could not be loaded live (live source only).
+    ticker_sources: dict[str, str] = Field(default_factory=dict)
+    failed_tickers: list[str] = Field(default_factory=list)
 
 
 class InventoryPosition(BaseModel):
@@ -88,6 +91,9 @@ class ReceivableItem(BaseModel):
     gross_amount: float = Field(ge=0.0)
     days_past_due: int = Field(ge=0)
     is_investment_grade: bool
+    # Calendar days until a current invoice falls due. None uses the global invoice terms (configurations saved
+    # before this field existed). Ignored once the invoice is past due.
+    due_in_days: int | None = Field(default=None, ge=0, le=365)
 
 
 class FacilityTerms(BaseModel):
@@ -315,22 +321,24 @@ DEFAULT_INVENTORY_POSITIONS: tuple[InventoryPosition, ...] = (
     InventoryPosition(ticker="SB=F", physical_qty=44_800_000.0, hedged_qty=35_840_000.0),
 )
 
+# Fictional buyers. Mostly current invoices with staggered due dates, two late by less than 30 days, one past the
+# 90-day aging limit. Amounts and credit grades set the borrowing base; the due dates only move cash in time.
 DEFAULT_RECEIVABLES: tuple[ReceivableItem, ...] = (
-    ReceivableItem(buyer_name="Barry Callebaut AG", commodity="Cocoa",
-                   gross_amount=28_000_000.0, days_past_due=18, is_investment_grade=True),
-    ReceivableItem(buyer_name="Cargill Cocoa & Chocolate", commodity="Cocoa",
-                   gross_amount=21_500_000.0, days_past_due=24, is_investment_grade=True),
-    ReceivableItem(buyer_name="Olam Food Ingredients", commodity="Cocoa",
-                   gross_amount=8_500_000.0, days_past_due=32, is_investment_grade=True),
-    ReceivableItem(buyer_name="West Coast Lumber Supply", commodity="Lumber",
-                   gross_amount=5_200_000.0, days_past_due=41, is_investment_grade=False),
-    ReceivableItem(buyer_name="Midwest Copper Fabricators", commodity="Copper",
-                   gross_amount=4_100_000.0, days_past_due=14, is_investment_grade=False),
-    ReceivableItem(buyer_name="Hanseatic Coffee Roasters", commodity="Coffee",
-                   gross_amount=9_500_000.0, days_past_due=21, is_investment_grade=True),
-    ReceivableItem(buyer_name="Coastal Confectionery Group", commodity="Sugar",
-                   gross_amount=3_800_000.0, days_past_due=37, is_investment_grade=False),
-    ReceivableItem(buyer_name="Artisanal Roasters Co.", commodity="Coffee",
+    ReceivableItem(buyer_name="Example Chocolate AG", commodity="Cocoa",
+                   gross_amount=28_000_000.0, days_past_due=0, due_in_days=12, is_investment_grade=True),
+    ReceivableItem(buyer_name="Example Cocoa Traders", commodity="Cocoa",
+                   gross_amount=21_500_000.0, days_past_due=0, due_in_days=26, is_investment_grade=True),
+    ReceivableItem(buyer_name="Example Food Ingredients", commodity="Cocoa",
+                   gross_amount=8_500_000.0, days_past_due=8, is_investment_grade=True),
+    ReceivableItem(buyer_name="Example Lumber Supply", commodity="Lumber",
+                   gross_amount=5_200_000.0, days_past_due=0, due_in_days=41, is_investment_grade=False),
+    ReceivableItem(buyer_name="Example Copper Works", commodity="Copper",
+                   gross_amount=4_100_000.0, days_past_due=0, due_in_days=19, is_investment_grade=False),
+    ReceivableItem(buyer_name="Example Coffee Roasters", commodity="Coffee",
+                   gross_amount=9_500_000.0, days_past_due=0, due_in_days=33, is_investment_grade=True),
+    ReceivableItem(buyer_name="Example Confectionery Group", commodity="Sugar",
+                   gross_amount=3_800_000.0, days_past_due=17, is_investment_grade=False),
+    ReceivableItem(buyer_name="Example Specialty Roasters", commodity="Coffee",
                    gross_amount=2_400_000.0, days_past_due=104, is_investment_grade=False),
 )
 
@@ -491,6 +499,10 @@ class FundingAction(BaseModel):
     feasible: bool
     detail: str
     side_effect: str
+    # Filled by core.plan_check: what the daily engine still leaves unfunded after this action.
+    covers_daily: bool | None = None
+    daily_gap_left_usd: float | None = None
+    size_covering_both_usd: float | None = None
 
 
 class ContingencyPlan(BaseModel):
@@ -501,3 +513,7 @@ class ContingencyPlan(BaseModel):
     actions: list[FundingAction]
     breaking_moves: list[CommodityBreakingMove]
     triggers: list[TriggerLevel]
+    daily_peak_usd: float | None = None
+    daily_horizon_days: int | None = None
+    daily_draw_delay_days: int | None = None
+    daily_peak_same_day_draw_usd: float | None = None

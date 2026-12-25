@@ -12,6 +12,12 @@ Definitions (amounts in the run's functional currency; days are business days af
   not the market-risk Expected Shortfall of a P&L distribution.
 - Breach: closing unrestricted cash below the minimum operating cash after same-day funding on some day
   (threshold reported as `breach_threshold`). P(breach) = share of paths with at least one breach day.
+  A breach does not say why cash is short, so two separate measures sit next to it, both decided per day:
+  - Out of liquidity: L(t) < 0. Cash plus everything that could still be drawn does not cover the obligations.
+  - Cash timing gap: cash below the minimum while credit is still available, i.e. L(t) >= 0 and L(t) > cash(t).
+    The money exists but arrives too late, typically because a revolver draw settles a day after the request.
+  A path can show both on different days. `prob_timing_gap_only` counts paths with a timing gap that never run
+  out of liquidity.
 - Peak funding requirement on a path = max over t of the unfunded shortfall (minimum cash less cash).
 - Expected unfunded requirement = mean peak funding requirement over all paths.
 Monte Carlo sampling uncertainty: Wilson score intervals for probabilities and distribution-free order
@@ -63,6 +69,12 @@ class LiquidityMetrics(BaseModel):
     els: float
     prob_breach: float
     prob_breach_interval: tuple[float, float]
+    prob_out_of_liquidity: float
+    prob_out_of_liquidity_interval: tuple[float, float]
+    prob_timing_gap: float
+    prob_timing_gap_only: float
+    timing_gap_p95: float
+    liquidity_survival_curve: list[float]
     expected_unfunded: float
     funding_p95: float
     funding_p99: float
@@ -84,7 +96,16 @@ def path_summary(run: TreasuryRun) -> dict[str, np.ndarray]:
     window = liq[:, 1:] if h > 0 else liq
     short = L["shortfall"][:, 1:] > 1e-6 if h > 0 else L["shortfall"] > 1e-6
     first = np.where(short.any(axis=1), short.argmax(axis=1) + 1, 0)
+    cash = L["cash"][:, 1:] if h > 0 else L["cash"]
+    out = window < -1e-6
+    gap = short & ~out & (window - cash > 1e-6)
+    gap_size = np.where(gap, L["shortfall"][:, 1:] if h > 0 else L["shortfall"], 0.0)
     return {
+        "out_of_liquidity": out.any(axis=1),
+        "first_out_day": np.where(out.any(axis=1), out.argmax(axis=1) + 1, 0),
+        "timing_gap": gap.any(axis=1),
+        "timing_gap_days": gap.sum(axis=1),
+        "timing_gap_size": gap_size.max(axis=1),
         "min_liquidity": window.min(axis=1),
         "argmin_day": window.argmin(axis=1) + 1,
         "deterioration": liq[:, 0] - window.min(axis=1),
@@ -109,6 +130,9 @@ def compute_metrics(run: TreasuryRun, confidence: float = 0.95) -> LiquidityMetr
     tail = d >= lar - 1e-9
     k = int(s["breach"].sum())
     surv = [1.0 - float(((s["first_breach_day"] > 0) & (s["first_breach_day"] <= t)).mean()) for t in range(1, h + 1)]
+    first_out = s["first_out_day"]
+    liq_surv = [1.0 - float(((first_out > 0) & (first_out <= t)).mean()) for t in range(1, h + 1)]
+    k_out = int(s["out_of_liquidity"].sum())
     L = run.ledger
     decomp: dict[str, float] = {}
     if tail.any():
@@ -134,6 +158,10 @@ def compute_metrics(run: TreasuryRun, confidence: float = 0.95) -> LiquidityMetr
         min_liquidity_p05=float(np.quantile(s["min_liquidity"], 0.05)),
         lar=lar, lar_interval=quantile_interval(d, confidence), els=float(d[tail].mean()),
         prob_breach=k / n, prob_breach_interval=wilson_interval(k, n),
+        prob_out_of_liquidity=k_out / n, prob_out_of_liquidity_interval=wilson_interval(k_out, n),
+        prob_timing_gap=float(s["timing_gap"].mean()),
+        prob_timing_gap_only=float((s["timing_gap"] & ~s["out_of_liquidity"]).mean()),
+        timing_gap_p95=float(np.quantile(s["timing_gap_size"], 0.95)), liquidity_survival_curve=liq_surv,
         expected_unfunded=float(s["peak_funding"].mean()),
         funding_p95=float(np.quantile(s["peak_funding"], 0.95)),
         funding_p99=float(np.quantile(s["peak_funding"], 0.99)),
@@ -155,10 +183,15 @@ def deterministic_summary(run: TreasuryRun, path: int = 0) -> dict[str, float | 
     return {
         "min_liquidity": float(s["min_liquidity"][path]),
         "min_liquidity_date": run.dates[int(s["argmin_day"][path])].strftime("%Y-%m-%d"),
+        "min_liquidity_day": int(s["argmin_day"][path]),
+        "first_breach_day": fb or None,
         "deterioration": float(s["deterioration"][path]),
         "peak_funding": float(s["peak_funding"][path]),
         "first_breach_date": run.dates[fb].strftime("%Y-%m-%d") if fb else None,
         "breach_days": int(s["breach_days"][path]),
+        "out_of_liquidity_date": (run.dates[int(s["first_out_day"][path])].strftime("%Y-%m-%d")
+                                  if s["first_out_day"][path] else None),
+        "timing_gap_days": int(s["timing_gap_days"][path]),
         "peak_utilization": float(s["peak_utilization"][path]),
         "peak_cum_vm_paid": float(s["peak_cum_vm_paid"][path]),
         "peak_im": float(s["peak_im"][path]),

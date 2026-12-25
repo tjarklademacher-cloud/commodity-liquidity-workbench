@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,19 @@ FX_TICKERS: dict[str, str] = {"EUR": "EURUSD=X", "GBP": "GBPUSD=X", "CHF": "CHFU
 FX_FALLBACK: dict[str, float] = {"EUR": 1.096972, "GBP": 1.308644, "CHF": 1.184694}
 FX_FALLBACK_DATE = "2026-11-20"
 LIVE_TIMEOUT_SECONDS = 10
+log = logging.getLogger("workbench.data")
+SYNTHETIC_PRICES = "Synthetic sample prices"
+OBSERVED_LABELS = ("Live", "Custom")     # prefixes of `source_label` for prices that are not synthetic
+
+
+def is_synthetic(market: MarketLoadResult) -> bool:
+    """True unless the prices are live or were uploaded by the user."""
+    return market.used_fallback or not market.source_label.startswith(OBSERVED_LABELS)
+
+
+def file_stamp(market: MarketLoadResult) -> str:
+    """File name part: the price date, or `sample` for synthetic prices."""
+    return "sample" if is_synthetic(market) else market.as_of_date.replace("-", "")
 
 SAMPLE_CALIBRATION: dict[str, dict[str, float]] = {
     "GC=F": {"start": 2380.0, "target_end": 2710.0, "annual_vol": 0.155, "drift": 0.10},
@@ -181,9 +195,9 @@ def load_sample_market_data(
     raw = pd.read_csv(path)
     return _build_load_result(
         raw,
-        source_label="Calibrated Sample (Offline)",
+        source_label=SYNTHETIC_PRICES,
         winsorize_sigma=winsorize_sigma,
-        status_message=f"Calibrated seed=42 sample series loaded from {path.name}.",
+        status_message="Synthetic prices made for this demo (random series, seed 42). Not market prices.",
     )
 
 
@@ -214,60 +228,146 @@ def _extract_close_frame(raw: pd.DataFrame) -> pd.DataFrame:
     raise ValueError("Yahoo Finance response has unrecognized flat columns: " + ", ".join(map(str, raw.columns)))
 
 
+# Delivery months and Yahoo suffix per futures root, used when the continuous front-month series is broken.
+CONTRACT_CYCLES: dict[str, tuple[str, str, str]] = {
+    "GC=F": ("GC", "GJMQVZ", "CMX"), "HG=F": ("HG", "HKNUZ", "CMX"), "LBR=F": ("LBR", "FHKNUX", "CME"),
+    "CC=F": ("CC", "HKNUZ", "NYB"), "KC=F": ("KC", "HKNUZ", "NYB"), "SB=F": ("SB", "HKNV", "NYB"),
+}
+MONTH_CODES = "FGHJKMNQUVXZ"
+CONTRACTS_TO_TRY = 3
+CONTRACT_MATCH_TOLERANCE = 0.005      # the contract's last close must agree with the front-month quote
+SOURCE_LIVE = "Live, front month"
+SOURCE_SAMPLE = "Synthetic sample"
+
+
+def next_contracts(ticker: str, today: pd.Timestamp, count: int = CONTRACTS_TO_TRY) -> list[tuple[str, str]]:
+    """The next delivery months of a future as (Yahoo symbol, readable month), starting with the current month."""
+    root, months, suffix = CONTRACT_CYCLES[ticker]
+    out: list[tuple[str, str]] = []
+    for step in range(24):
+        month = pd.Timestamp(today.year, today.month, 1) + pd.DateOffset(months=step)
+        code = MONTH_CODES[month.month - 1]
+        if code in months:
+            out.append((f"{root}{code}{month.year % 100:02d}.{suffix}", month.strftime("%B %Y")))
+        if len(out) == count:
+            break
+    return out
+
+
+def _download_close(symbols: list[str], period: str) -> pd.DataFrame:
+    raw = yf.download(tickers=symbols if len(symbols) > 1 else symbols[0], period=period, interval="1d",
+                      auto_adjust=True, progress=False, threads=False, timeout=LIVE_TIMEOUT_SECONDS)
+    if raw is None or raw.empty:
+        raise ValueError("Yahoo Finance returned an empty frame (possible HTTP 429 rate limit).")
+    if len(symbols) > 1:
+        return _extract_close_frame(raw)
+    close = raw["Close"]
+    series = close.iloc[:, 0] if isinstance(close, pd.DataFrame) else close
+    return series.to_frame(symbols[0])
+
+
+def _usable(series: pd.Series | None) -> pd.Series:
+    if series is None:
+        return pd.Series(dtype=float)
+    s = pd.to_numeric(series, errors="coerce").dropna()
+    s = s[s > 0.0]
+    index = pd.DatetimeIndex(s.index)
+    s.index = index.tz_localize(None) if index.tz is not None else index
+    return s
+
+
+def _retry_one(ticker: str, period: str, seen: pd.Series) -> tuple[pd.Series, str]:
+    """One more try for a ticker on its own, then the listed contract that carries the front-month price."""
+    reasons = [f"{len(seen)} daily prices in the joint request"]
+    quote = seen
+    try:
+        alone = _usable(_download_close([ticker], period)[ticker])
+        if len(alone) >= MIN_LIVE_OBSERVATIONS:
+            return alone, SOURCE_LIVE
+        quote = alone if len(alone) else quote
+        reasons.append(f"{len(alone)} when requested alone")
+    except Exception as exc:  # noqa: BLE001 - every failure is a reason to try the next source
+        reasons.append(f"retry failed ({type(exc).__name__}: {str(exc)[:120]})")
+    for symbol, month in next_contracts(ticker, pd.Timestamp.now()):
+        try:
+            s = _usable(_download_close([symbol], period)[symbol])
+        except Exception as exc:  # noqa: BLE001
+            reasons.append(f"{symbol} failed ({type(exc).__name__})")
+            continue
+        if len(s) < MIN_LIVE_OBSERVATIONS:
+            reasons.append(f"{symbol} has {len(s)} daily prices")
+        elif len(quote) and abs(float(s.iloc[-1]) / float(quote.iloc[-1]) - 1.0) > CONTRACT_MATCH_TOLERANCE:
+            reasons.append(f"{symbol} does not match the front-month price")
+        else:
+            return s, f"Live, {month} contract"
+    raise ValueError("; ".join(reasons))
+
+
+def _names(tickers: list[str]) -> str:
+    names = [COMMODITY_SPECS[t].name.lower() for t in tickers]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def load_live_market_data(
     period: str = "1y",
     winsorize_sigma: float | None = 5.0,
     fallback_csv_path: Path | str = DEFAULT_SAMPLE_CSV_PATH,
 ) -> MarketLoadResult:
-    """Fetch front-month futures closes from Yahoo Finance, falling back to the sample CSV."""
+    """Futures closes from Yahoo Finance, checked and repaired per commodity.
+
+    A commodity without enough history is requested once more on its own and then from its listed contract. If that
+    fails too, only that commodity uses the synthetic sample: `ticker_sources` and `failed_tickers` say so and the
+    sample series is laid onto the live dates by position. If nothing loads, the whole sample is used. Technical
+    reasons go to the log, never into the message for the reader.
+    """
+    sample = load_sample_market_data(fallback_csv_path, winsorize_sigma=winsorize_sigma)
     try:
-        raw = yf.download(
-            tickers=list(REQUIRED_TICKERS),
-            period=period,
-            interval="1d",
-            auto_adjust=True,
-            progress=False,
-            threads=False,
-            timeout=LIVE_TIMEOUT_SECONDS,
-        )
-        if raw is None or raw.empty:
-            raise ValueError("Yahoo Finance returned an empty frame (possible HTTP 429 rate limit).")
-        closes = _extract_close_frame(raw)
-        missing = [t for t in REQUIRED_TICKERS if t not in closes.columns or closes[t].dropna().empty]
-        if missing:
-            raise ValueError("Yahoo Finance returned no data for: " + ", ".join(missing))
-        cleaned = _clean_price_frame(closes)
-        short = [t for t in REQUIRED_TICKERS if int(cleaned[t].notna().sum()) < MIN_LIVE_OBSERVATIONS]
-        if short:
-            raise ValueError(
-                f"Insufficient live history (<{MIN_LIVE_OBSERVATIONS} observations) for: " + ", ".join(short)
-            )
-        if not bool((cleaned.stack() > 0.0).all()):
-            raise ValueError("Yahoo Finance returned non-positive prices.")
-        vol = compute_realized_volatility(cleaned, winsorize_sigma=winsorize_sigma)
-        snapshot = build_market_snapshot(cleaned, vol)
-        as_of = cleaned.index[-1].strftime("%Y-%m-%d")
-        return MarketLoadResult(
-            prices_df=cleaned,
-            vol_df=vol,
-            snapshot=snapshot,
-            source_label="Live Yahoo Finance (yfinance)",
-            as_of_date=as_of,
-            used_fallback=False,
-            status_message=f"Live front-month futures loaded ({len(cleaned)} sessions, as of {as_of}).",
-        )
-    except Exception as exc:  # noqa: BLE001 - any live failure must degrade to offline sample
-        sample = load_sample_market_data(fallback_csv_path, winsorize_sigma=winsorize_sigma)
-        return sample.model_copy(
-            update={
-                "source_label": "Calibrated Sample (Live Fallback)",
-                "used_fallback": True,
-                "status_message": (
-                    f"Live feed unavailable ({type(exc).__name__}: {str(exc)[:160]}). "
-                    f"Showing bundled data from {Path(fallback_csv_path).name}."
-                ),
-            }
-        )
+        closes = _download_close(list(REQUIRED_TICKERS), period)
+    except Exception as exc:  # noqa: BLE001 - any live failure must degrade to the offline sample
+        log.warning("Live price request failed: %s: %s", type(exc).__name__, exc)
+        return sample.model_copy(update={
+            "used_fallback": True, "failed_tickers": list(REQUIRED_TICKERS),
+            "ticker_sources": {t: SOURCE_SAMPLE for t in REQUIRED_TICKERS},
+            "status_message": "Live prices are unavailable. Using sample prices."})
+
+    series: dict[str, pd.Series] = {}
+    sources: dict[str, str] = {}
+    failed: list[str] = []
+    for t in REQUIRED_TICKERS:
+        s = _usable(closes[t]) if t in closes.columns else _usable(None)
+        if len(s) >= MIN_LIVE_OBSERVATIONS:
+            series[t], sources[t] = s, SOURCE_LIVE
+            continue
+        try:
+            series[t], sources[t] = _retry_one(t, period, s)
+            log.info("%s: joint request had %d prices, using %s", t, len(s), sources[t])
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Live prices for %s failed: %s", t, exc)
+            failed.append(t)
+    if not series:
+        return sample.model_copy(update={
+            "used_fallback": True, "failed_tickers": failed,
+            "ticker_sources": {t: SOURCE_SAMPLE for t in REQUIRED_TICKERS},
+            "status_message": "Live prices are unavailable. Using sample prices."})
+
+    live = pd.concat(series, axis=1).sort_index()
+    for t in failed:
+        # The sample frame is already in USD; divide by the quote scale that cleaning applies again.
+        tail = sample.prices_df[t].dropna().tail(len(live)) / COMMODITY_SPECS[t].quote_scale
+        live[t] = pd.Series(tail.to_numpy(), index=live.index[-len(tail):])
+        sources[t] = SOURCE_SAMPLE
+    result = _build_load_result(live, source_label="Live Yahoo Finance", winsorize_sigma=winsorize_sigma)
+    if failed:
+        label = f"Live Yahoo Finance, except synthetic sample prices for {_names(failed)}"
+        message = f"Live {_names(failed)} prices are unavailable. Using sample prices."
+    else:
+        label, message = "Live Yahoo Finance", f"Live futures prices, {len(result.prices_df)} sessions."
+        single = [t for t in REQUIRED_TICKERS if sources[t] not in (SOURCE_LIVE, SOURCE_SAMPLE)]
+        if single:
+            message += (f" Yahoo's front-month series for {_names(single)} is incomplete, so one listed contract is "
+                        "used instead.")
+    return result.model_copy(update={"source_label": label, "status_message": message,
+                                     "ticker_sources": sources, "failed_tickers": failed})
 
 
 def load_fx_rate(code: str, download: Any = None) -> tuple[float, str, str]:

@@ -114,7 +114,7 @@ Borrowing base (`core/collateral.borrowing_base`):
   optionally a higher rate on the insured share). Eligible: issued, outstanding, not disputed, days past due at
   most the aging limit, counterparty rating at least the facility minimum and not defaulted.
 - Concentration cap: BB = inventory + sum_j min(a_j, cap x BB), solved per path in closed form (sorted suffix);
-  a randomized test checks it against the legacy solver.
+  a randomized test checks it against the Standard solver.
 - Receivable sublimit, then fixed reserves; BB floored at zero.
 - Permitted utilization = min(reported BB, commitment); undrawn = max(0, permitted - drawn - requests in
   transit); deficiency = max(0, drawn - permitted). Undrawn availability is never negative, and drawn debt never
@@ -141,7 +141,7 @@ opening values. `max_increase_per_redetermination` caps how far the haircut may 
 formula. For the workbench book the parameters come from `CommoditySpec` (base, slope, reference vol, unhedged
 penalty, 10% floor, 65% cap), so day-0 eligible inventory equals the legacy figure.
 
-Haircut sensitivity (Treasury tab) runs the same market path under: static haircuts; dynamic (path volatility);
+Haircut sensitivity (Daily cash tab) runs the same market path under: static haircuts; dynamic (path volatility);
 lender tightening +5 and +15 points; +15 points capped at +2 per redetermination; weekly redetermination.
 When the base already exceeds the commitment (as in the default book), haircut changes do not change
 availability until the base falls below the commitment.
@@ -230,11 +230,19 @@ price differences for series that can be zero or negative.
 - Available liquidity L(t) = unrestricted cash + funding in transit + undrawn permitted revolver + undrawn
   committed lines (emergency funding excluded).
 - Minimum liquidity = min over t = 1..H of L(t); deterioration D = L(0) - minimum liquidity.
-- LaR_c = c-quantile of D (a deterioration). The legacy "LaR" (5th percentile of a buffer level) is a different
-  convention and is kept only in the legacy Monte Carlo view.
+- LaR_c = c-quantile of D (a deterioration). The 5th percentile of the simulated buffer level is a
+  different figure; the Monte Carlo tab calls it "5th percentile buffer", never LaR.
 - Expected liquidity shortfall ELS_c = mean of D over paths with D >= LaR_c. Not the market-risk ES.
 - Breach: unrestricted cash below the minimum operating cash after same-day funding on some day. P(breach) is
-  the share of paths with a breach, with a Wilson 95% interval for sampling error.
+  the share of paths with a breach, with a Wilson 95% interval for sampling error. The interface splits it in two:
+  - Out of liquidity: L(t) < 0 on some day, that is, cash plus funds in transit plus undrawn availability is gone.
+  - Cash timing gap: cash is below the minimum on some day while L(t) is still at or above zero. The usual cause is
+    the daily sweep of surplus cash to the revolver, which a later margin call must draw back one notice period later.
+    On the default sample with every invoice overdue and collected on one day (the book used before 2026-12-24), P(breach) was 35.2% with
+    a one-day draw delay, 0.2% with same-day draws and 7.6% without the sweep; out of liquidity was 0.2%. With the
+    staggered default book it is 6.4%, all of it timing gap, and 0.0% out of liquidity.
+  - Remedies are re-run on the same paths: draws one day earlier, and the smallest whole million held as cash that
+    brings the share to 5% or less.
 - Peak funding requirement = max over t of the unfunded shortfall (path maximum, not terminal value; tested).
 - Also: funding p95 / p99, funding given breach, median first breach day, survival curve, breach days, peak
   utilization, peak cumulative VM paid, peak IM, mean credit loss, tail decomposition at the path minimum.
