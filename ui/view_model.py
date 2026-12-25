@@ -225,7 +225,7 @@ class View:
 
     @property
     def engine_note(self) -> str:
-        return " Detailed model." if self.advanced else ""
+        return " (detailed model)" if self.advanced else ""
 
     @cached_property
     def margin_parts(self) -> tuple[float, float]:

@@ -33,7 +33,6 @@ from ui.charts import (
 from ui.theme import (
     AUTHOR,
     COLORS,
-    FONT_MONO,
     FONT_SANS,
     FONT_SIZES,
     HOUSE_NAME,
@@ -89,21 +88,19 @@ def build_report_html(
     `advanced` (advanced mode only) carries adv, recon, sens, run, ledger_df, cf, cfmc, calibration and margin;
     `comparison` is the list of ComparisonColumn from the Overview."""
     with using_currency(currency):
-        status = regime_status(stress.regime)
-        color, bg = STATUS[status]
         generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         fx_note = ("" if currency.code == "USD"
                    else f" Figures in {currency.code} at {currency.usd_per_unit:.4f} USD per {currency.code} "
                         f"({currency.source}, {currency.as_of}).")
         verdict_rows = [
             ["Net liquidity buffer, active stress", fmt_signed_millions(stress.net_liquidity_buffer)],
-            ["Liquidity regime", regime_label(stress.regime)],
+            ["State", regime_label(stress.regime)],
             ["Borrowing base", fmt_millions(bb.final_borrowing_base)],
             ["Facility limit / drawn", f"{fmt_millions(terms.facility_limit)} / {fmt_millions(terms.drawn_revolver)}"],
             ["Revolver headroom", fmt_millions(bb.available_headroom)],
             ["Margin financing line", fmt_millions(terms.margin_line_limit)],
             [f"5th percentile buffer after {mc.horizon_days} days, from today's prices", fmt_signed_millions(mc.p05_net_buffer)],
-            ["Squeeze / deficiency breakeven",
+            ["Out of cash above / collateral shortfall below",
              f"{fmt_pct(sweep.upside_squeeze_breakeven_pct) if sweep.upside_squeeze_breakeven_pct is not None else 'none'}"
              f" / {fmt_pct(sweep.downside_deficiency_breakeven_pct) if sweep.downside_deficiency_breakeven_pct is not None else 'none'}"],
             ["Runs short within 20 trading days, from today's prices", fmt_pct(runway.prob_breach_within_horizon, 2) + " of paths"],
@@ -125,14 +122,14 @@ def build_report_html(
         sections = [
             ("Borrowing base bridge", _fig(build_borrowing_base_waterfall(bb), True)
              + _table(["Line", "Amount", "Running total"], recon_rows)),
-            ("Margin-trap stress sweep", _fig(build_stress_sweep_chart(sweep, stress.shock_pct), False)),
+            ("Stress sweep", _fig(build_stress_sweep_chart(sweep, stress.shock_pct), False)),
             (f"Simulated buffer after {mc.horizon_days} days, from today's prices ({mc.n_sims:,} paths)",
              _fig(build_mc_distribution_chart(mc), False)
              + _table(["Measure", "Value"], [
                  ["5th percentile buffer", fmt_signed_millions(mc.p05_net_buffer)],
                  ["1st percentile buffer", fmt_signed_millions(mc.p01_net_buffer)],
                  ["Expected shortfall 95%", fmt_signed_millions(mc.es95_net_buffer)],
-                 [f"Ends in a critical squeeze after {mc.horizon_days} days, from today's prices", fmt_pct(mc.prob_critical, 2)],
+                 [f"Out of cash after {mc.horizon_days} days, from today's prices", fmt_pct(mc.prob_critical, 2)],
              ])),
             ("Liquidity runway, 20 trading days", _fig(build_runway_fan_chart(runway), False)),
             (f"Contingency funding plan: {html.escape(plan.target_label)}",
@@ -140,7 +137,7 @@ def build_report_html(
              f"shortfall to close {fmt_millions(plan.shortfall)}.</p>"
              + _table(["#", "Action", "Size for the static gap", "Covers the static gap", "Covers the daily peak", "Detail"], action_rows, numeric_from=2)
              + "<h3>Early-warning triggers (parallel moves)</h3>"
-             + _table(["Move", "Regime", "Meaning"], trigger_rows, numeric_from=0)),
+             + _table(["Move", "State", "Meaning"], trigger_rows, numeric_from=0)),
         ]
         nlb_shown, regime_shown, verdict_title = stress.net_liquidity_buffer, stress.regime, "Verdict"
         if comparison:
@@ -151,7 +148,7 @@ def build_report_html(
             for key, label in COMPARISON_METRICS:
                 comp_rows.append([html.escape(label)] + [
                     "n/a" if c.metrics.get(key) is None else fmt_signed_millions(c.metrics[key]) for c in comparison])
-            comp_rows.append(["Regime"] + [regime_label(c.regime) for c in comparison])
+            comp_rows.append(["State"] + [regime_label(c.regime) for c in comparison])
             sections.insert(0, (f"Scenario comparison ({html.escape(model_label.lower())} model)",
                                 "<p>" + "; ".join(f"{h}: {html.escape(c.label)}" for h, c in zip(heads, comparison))
                                 + ".</p>" + _table(["Metric", *heads[:len(comparison)]], comp_rows)))
@@ -229,6 +226,7 @@ def build_report_html(
             "Neither model includes intraday calls, cross-margining, collateral substitution, taxes or fees. "
             "Bundled price data is synthetic; backtests on it check internal consistency only.",
         ]) + "</p>"))
+        color = STATUS[regime_status(regime_shown)][0]
         body = "".join(f"<section><h2>{t}</h2>{c}</section>" for t, c in sections)
     prices = (f"{SYNTHETIC_PRICES}, not market prices." if is_synthetic(market)
               else f"Prices as of {market.as_of_date} ({html.escape(market.source_label)}).")
@@ -238,28 +236,30 @@ def build_report_html(
 <script type="text/javascript">{get_plotlyjs()}</script>
 <style>
 body {{ font-family: {FONT_SANS}; color: {COLORS['text']}; background: {COLORS['canvas']}; margin: 0; }}
-main {{ max-width: 1080px; margin: 0 auto; padding: 32px 24px 48px; }}
-h1 {{ font-size: {FONT_SIZES['heading']}px; margin: 0 0 4px; }} h2 {{ font-size: {FONT_SIZES['title']}px; margin: 0 0 12px; }}
-h3 {{ font-size: {FONT_SIZES['body']}px; margin: 20px 0 8px; }}
-.meta {{ color: {COLORS['muted']}; font-size: {FONT_SIZES['small']}px; margin-bottom: 20px; }}
-section {{ background: #fff; border: 1px solid {COLORS['border']}; border-radius: 6px; padding: 20px;
-  margin-bottom: 16px; }}
-.verdict {{ border-left: 3px solid {color}; }}
-.badge {{ display: inline-block; color: {color}; background: {bg}; font-weight: 600; font-size: {FONT_SIZES['small']}px;
-  padding: 2px 8px; border-radius: 4px; margin-left: 8px; }}
-.big {{ font-family: {FONT_MONO}; font-size: {FONT_SIZES['figure']}px; }}
+main {{ max-width: 960px; margin: 0 auto; padding: 48px 24px; }}
+h1 {{ font-size: {FONT_SIZES['heading']}px; font-weight: 650; letter-spacing: -0.02em; margin: 0 0 4px; }}
+h2 {{ font-size: {FONT_SIZES['title']}px; font-weight: 600; letter-spacing: -0.015em; margin: 0 0 12px; }}
+h3 {{ font-size: {FONT_SIZES['body']}px; font-weight: 600; margin: 24px 0 8px; }}
+.meta {{ color: {COLORS['muted']}; font-size: {FONT_SIZES['small']}px; margin-bottom: 32px; }}
+section {{ border-top: 1px solid {COLORS['border']}; padding: 16px 0 0; margin-bottom: 48px; }}
+.state {{ color: {color}; font-weight: 600; }}
+.big {{ font-size: {FONT_SIZES['figure']}px; font-weight: 650; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }}
+.big.neg {{ color: {STATUS['breach'][0]}; }}
 table {{ border-collapse: collapse; width: 100%; font-size: {FONT_SIZES['body']}px; margin-top: 8px; }}
-th, td {{ text-align: left; padding: 6px 8px; border-bottom: 1px solid {COLORS['grid']}; vertical-align: top; }}
-th {{ background: {COLORS['sidebar']}; font-weight: 600; }}
-td.num, th.num {{ text-align: right; font-family: {FONT_MONO}; font-variant-numeric: tabular-nums; }}
-p {{ font-size: {FONT_SIZES['body']}px; line-height: 1.55; }}
+th, td {{ text-align: left; padding: 7px 8px 7px 0; border-bottom: 1px solid {COLORS['grid']}; vertical-align: top; }}
+th {{ color: {COLORS['muted']}; font-size: {FONT_SIZES['small']}px; font-weight: 500; }}
+td.num, th.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
+svg text {{ font-variant-numeric: tabular-nums; }}
+p {{ font-size: {FONT_SIZES['body']}px; line-height: 1.55; max-width: 80ch; }}
 footer {{ color: {COLORS['muted']}; font-size: {FONT_SIZES['small']}px; line-height: 1.5; }}
+@media print {{ section {{ break-inside: avoid; }} }}
 </style></head><body><main>
 <h1>{html.escape(HOUSE_NAME)}: liquidity and borrowing base report</h1>
 <div class="meta">Prepared {generated} with the Commodity Liquidity Workbench. {prices}
 Scenario: {html.escape(scenario)}.{html.escape(fx_note)}</div>
-<section class="verdict"><h2>{verdict_title}<span class="badge">{regime_label(regime_shown)}</span></h2>
-<div class="big">{fmt_signed_millions(nlb_shown)}</div>
+<section class="verdict"><h2>{verdict_title}</h2>
+<div class="big{' neg' if nlb_shown < 0 else ''}">{fmt_signed_millions(nlb_shown)}</div>
+<div class="state">{regime_label(regime_shown)}</div>
 <p>{html.escape(explanation)}</p>{_table(["Measure", "Value"], verdict_rows)}</section>
 {body}
 <footer>Illustrative book: positions, receivables and facility terms are not real. Model assumptions: quantities,

@@ -9,7 +9,7 @@ from core.data_feed import file_stamp, is_synthetic
 from ui import views
 from ui.advanced_views import MODEL_LABELS, apply_shared_token
 from ui.cache import cached_fx_rate, market_data_status
-from ui.components import methodology_drawer, render_header, render_regime_pill, render_summary_strip, track_change
+from ui.components import methodology_drawer, render_header, render_scenario_state, track_change
 from ui.controls import (
     commit_edits_of_closed_tabs,
     init_session_state,
@@ -32,7 +32,7 @@ def build_report(view: View) -> str:
 
 
 def main() -> None:
-    st.set_page_config(page_title="Commodity Liquidity Workbench", layout="wide", initial_sidebar_state="auto")
+    st.set_page_config(page_title="Commodity Liquidity Workbench", layout="wide", initial_sidebar_state="collapsed")
     inject_custom_css()
     init_session_state()
     ss = st.session_state
@@ -46,7 +46,7 @@ def main() -> None:
 
     terms = sidebar_facility_terms()
     header = st.container(key="page_header")
-    parallel_shock, per_commodity, pill = scenario_bar()
+    parallel_shock, per_commodity, state_slot = scenario_bar()
     messages = st.container()
     market = load_market()
     # The daily engine counts business days from the price date; synthetic prices keep the fixed reference day.
@@ -61,24 +61,23 @@ def main() -> None:
     ss["active_regime"] = str(view.active_regime)
     ss["active_spec_json"] = view.active_spec.model_dump_json()
     change = track_change(view.active_nlb)
-    render_regime_pill(pill, view.active_regime)
 
     with header:
-        col_title, col_guide, col_report, col_settings = st.columns([4.6, 1, 1.05, 1.1], gap="small",
+        col_title, col_guide, col_report, col_settings = st.columns([6, 1, 1, 1], gap="small",
                                                                      vertical_alignment="center")
         with col_title:
             render_header(market_data_status(market))
         with col_guide:
-            if st.button("Guide", icon=":material/menu_book:", key="open_guide", width="stretch",
+            if st.button("Guide", icon=":material/menu_book:", key="open_guide", type="tertiary",
                          help="Methodology and use case."):
                 methodology_drawer()
         with col_report:
             st.download_button("Report", data=lambda: build_report(view), icon=":material/download:",
                                file_name=f"liquidity_report_{file_stamp(market)}_{code}.html", mime="text/html",
-                               width="stretch", key="dl_report",
+                               type="tertiary", key="dl_report",
                                help="Self-contained HTML report of this scenario for a credit or risk committee.")
         with col_settings:
-            if st.button("Settings", icon=":material/tune:", key="open_settings", width="stretch",
+            if st.button("Settings", icon=":material/tune:", key="open_settings", type="tertiary",
                          help="Model, market data, simulation, saved configurations and share link."):
                 settings_drawer(view, market.status_message)
     with messages:
@@ -91,9 +90,11 @@ def main() -> None:
 
     # Only the open tab is drawn and computed. Its widgets and table edits survive (see ui/state.py).
     # Five sections right under the scenario bar; each one with several views has its own row of sub-tabs. The full
-    # headline belongs to Overview, the others carry it as one line so their content starts near the top.
+    # headline belongs to Overview; in the others the scenario bar carries it, so their content starts near the top.
     tab_overview, sec_collateral, sec_stress, sec_treasury, sec_plan = st.tabs(
         ["Overview", "Collateral", "Stress", "Treasury", "Plan"], key="tabs_main", on_change="rerun")
+    render_scenario_state(state_slot, view.active_regime, view.scenario,
+                          None if tab_overview.open else view.active_nlb)
     if tab_overview.open:
         with tab_overview:
             views.view_overview(view, change)
@@ -110,8 +111,6 @@ def main() -> None:
     )
     for section, key, leaves in sections:
         with section:
-            if section.open:
-                render_summary_strip(view.active_nlb, view.active_regime, view.scenario)
             tabs = st.tabs([label for label, _ in leaves], key=key, on_change="rerun")
         for tab, (_, draw) in zip(tabs, leaves):
             if section.open and tab.open:

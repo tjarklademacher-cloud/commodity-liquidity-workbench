@@ -187,7 +187,7 @@ def test_app_initial_load_clean(app):
 
 def test_app_default_is_critical_squeeze(app):
     assert app.session_state["active_regime"] == LiquidityRegime.CRITICAL_SQUEEZE
-    assert "Critical squeeze" in _banner_text(app)
+    assert "Out of cash" in _banner_text(app)
     assert "−$1.79M" in _banner_text(app)
 
 
@@ -235,7 +235,7 @@ def test_app_minus_20_is_bb_deficiency(app):
     app.slider(key="parallel_shock").set_value(-20).run()
     assert len(app.exception) == 0
     assert app.session_state["active_regime"] == LiquidityRegime.BB_DEFICIENCY_WARNING
-    assert "BB deficiency" in _banner_text(app)
+    assert "Collateral shortfall" in _banner_text(app)
 
 
 def test_app_cap_tier_and_preset(app):
@@ -372,7 +372,7 @@ def test_overview_has_one_headline_and_labelled_probabilities(app):
     assert "Runs short within 20 days, from today&#x27;s prices" in text
     for vague in ("Probability of a breach", "P(critical squeeze)", "P(breach)", "LaR 95%", "Sufficient alone"):
         assert vague not in text, vague
-    assert "Covers the static gap" in text and "Daily peak still short by" in text
+    assert "Static gap: " in text and "Daily peak: " in text and "Short by $4.64M" in text
 
 
 def _tab_ids(at):

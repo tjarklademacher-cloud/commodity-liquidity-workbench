@@ -24,7 +24,8 @@ def open_tab(at: AppTest, leaf: str) -> AppTest:
 
 
 def page_text(at: AppTest) -> str:
-    return " ".join(m.value for m in at.markdown)
+    """What the page says, including the help tooltip of a heading (longer explanations live there)."""
+    return " ".join(f"{m.value} {m.proto.help}" for m in at.markdown)
 
 
 def text_of_all_tabs(at: AppTest) -> str:

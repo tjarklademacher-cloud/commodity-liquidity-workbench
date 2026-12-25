@@ -38,7 +38,7 @@ from ui.cache import (
     cached_sample_market,
     retry_live_market,
 )
-from ui.components import default_inventory_df, default_receivables_df, render_author_panel, section_head
+from ui.components import default_inventory_df, default_receivables_df, render_author_panel
 from ui.state import commit_closed_editors, commit_pending_edits, keep_widget_values
 from ui.treasury_views import TREASURY_DEFAULTS, init_treasury_state, reset_treasury_state
 
@@ -142,20 +142,22 @@ def sidebar_facility_terms() -> FacilityTerms:
     st.sidebar.markdown('<div class="side-section first">Facility</div>', unsafe_allow_html=True)
     st.sidebar.number_input("Facility limit (USD M)", min_value=1.0, step=1.0, format="%.1f", key="facility_limit_m")
     st.sidebar.number_input("Drawn balance (USD M)", min_value=0.0, step=1.0, format="%.1f", key="drawn_revolver_m")
-    st.sidebar.number_input("Unrestricted cash (USD M)", min_value=0.0, step=0.5, format="%.1f",
-                            key="unrestricted_cash_m")
-    st.sidebar.number_input("Baseline initial margin (USD M)", min_value=0.0, step=0.1, format="%.1f",
-                            key="baseline_im_m")
     st.sidebar.radio(
         "Single-buyer cap (% of borrowing base)", [round(c * 100, 1) for c in CAP_TIER_OPTIONS], key="cap_tier",
         format_func=lambda v: f"{v:.1f}%", horizontal=True,
     )
+    st.sidebar.markdown('<div class="side-section">Cash</div>', unsafe_allow_html=True)
+    st.sidebar.number_input("Unrestricted cash (USD M)", min_value=0.0, step=0.5, format="%.1f",
+                            key="unrestricted_cash_m")
     st.sidebar.number_input("Margin financing line (USD M)", min_value=0.0, step=1.0, format="%.1f",
                             key="margin_line_m",
                             help="Dedicated bank line that funds exchange margin calls (variation and initial "
                                  "margin). It cannot be used for a borrowing base deficiency cure. 0 = none.")
-    st.sidebar.slider("IM step-up trigger (largest move, %)", 5, 20, step=1, key="im_trigger_pct")
-    st.sidebar.slider("IM step-up size (% of baseline IM)", 0, 50, step=1, key="im_addon_pct")
+    st.sidebar.markdown('<div class="side-section">Initial margin (IM)</div>', unsafe_allow_html=True)
+    st.sidebar.number_input("Baseline initial margin (USD M)", min_value=0.0, step=0.1, format="%.1f",
+                            key="baseline_im_m")
+    st.sidebar.slider("Step-up trigger (largest move, %)", 5, 20, step=1, key="im_trigger_pct")
+    st.sidebar.slider("Step-up size (% of baseline IM)", 0, 50, step=1, key="im_addon_pct")
     with st.sidebar.expander("Funding cost, carry and dilution"):
         st.number_input("Revolver interest rate (% a year)", min_value=0.0, max_value=50.0, step=0.25,
                         format="%.2f", key="revolver_rate_pct",
@@ -230,14 +232,14 @@ def apply_preset() -> None:
 
 
 def scenario_bar() -> tuple[float, dict[str, float] | None, "st.delta_generator.DeltaGenerator"]:
-    """Slim bar under the title: shock slider, preset picker, per-commodity shocks and the regime pill.
+    """Slim bar under the title: shock slider, preset picker, per-commodity shocks and the state of the scenario.
 
-    Returns the parallel shock, the per-commodity shocks (if set) and the slot the pill is drawn into once the
+    Returns the parallel shock, the per-commodity shocks (if set) and the slot the state is drawn into once the
     static result is known.
     """
     ss = st.session_state
     with st.container(key="scenario_bar"):
-        c_slider, c_preset, c_each, c_pill = st.columns([3.1, 2.2, 1.35, 1.25], gap="medium",
+        c_slider, c_preset, c_each, c_state = st.columns([3.6, 1.7, 1.2, 1.7], gap="medium",
                                                          vertical_alignment="center")
         with c_slider:
             st.slider("Price shock, all (%)", -20, 20, step=1, key="parallel_shock", format="%+d%%",
@@ -252,10 +254,10 @@ def scenario_bar() -> tuple[float, dict[str, float] | None, "st.delta_generator.
                 for t in REQUIRED_TICKERS:
                     st.slider(f"{COMMODITY_SPECS[t].name} shock (%)", -30, 30, step=1, key=f"shock_{t}",
                               disabled=not override, on_change=_on_commodity_move)
-        with c_pill:
-            pill = st.empty()
+        with c_state:
+            state = st.empty()
     per = {t: ss[f"shock_{t}"] / 100.0 for t in REQUIRED_TICKERS} if override else None
-    return ss["parallel_shock"] / 100.0, per, pill
+    return ss["parallel_shock"] / 100.0, per, state
 
 
 # ---- Market data ----------------------------------------------------------------------------------------------
@@ -323,7 +325,7 @@ def settings_drawer(view, status_message: str) -> None:
     if "_request" in ss:
         st.rerun()  # a button in the drawer asked for something the whole page must do
     st.caption("Changes apply when you close this panel.")
-    section_head("Model")
+    st.markdown('<div class="side-section first">Model</div>', unsafe_allow_html=True)
     st.radio("Model mode", list(MODEL_LABELS), key="model_mode", horizontal=True,
              format_func=lambda k: MODEL_LABELS[k],
              help="Standard: one instantaneous move. Detailed: whole contracts, per-contract initial margin, "

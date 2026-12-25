@@ -17,6 +17,7 @@ _COUNT_JS = """
 export default function (component) {
   const { parentElement, data } = component;
   const el = parentElement.querySelector(".count");
+  el.style.color = data.color;
   const last = parentElement.__last;
   if (last && last.text === data.text) return;
   parentElement.__last = { value: data.value, unit: data.unit, text: data.text };
@@ -40,14 +41,14 @@ export default function (component) {
 _count = st.components.v2.component(
     "workbench_count", html='<div class="count" aria-hidden="true"></div>',
     css=f"""
-.count {{ font-family: {FONT_SANS}; font-size: {FONT_DISPLAY}; font-weight: 700; letter-spacing: -0.045em;
-  line-height: 1.08; white-space: nowrap; color: #FFFFFF; font-variant-numeric: tabular-nums; }}
+.count {{ font-family: {FONT_SANS}; font-size: {FONT_DISPLAY}; font-weight: 650; letter-spacing: -0.045em;
+  line-height: 1.1; white-space: nowrap; font-variant-numeric: tabular-nums; }}
 """, js=_COUNT_JS)
 
 
-def counting_number(text: str, value: float, symbol: str, minus: str, key: str) -> None:
+def counting_number(text: str, value: float, symbol: str, minus: str, color: str, key: str) -> None:
     """Counts from the previous value to `value`; the last frame is exactly `text`, as formatted by Python."""
-    _count(key=key, data={"text": text, "value": value, "symbol": symbol, "minus": minus, "unit": symbol,
+    _count(key=key, data={"text": text, "value": value, "symbol": symbol, "minus": minus, "color": color, "unit": symbol,
                           "ms": MOTION["count"]}, height="content")
 
 
@@ -142,7 +143,7 @@ _player = st.components.v2.component(
 .player {{ font-family: {FONT_SANS}; font-size: {FONT_SIZES["body"]}px; color: {COLORS["text"]};
   display: flex; flex-direction: column; gap: 14px; }}
 .bar {{ display: flex; align-items: center; gap: 14px; }}
-button {{ font: inherit; font-weight: 600; min-width: 84px; padding: 8px 18px; border: 0; border-radius: 999px;
+button {{ font: inherit; font-weight: 600; min-width: 84px; padding: 8px 18px; border: 0; border-radius: {RADIUS["control"]}px;
   background: {COLORS["accent"]}; color: #FFFFFF; cursor: pointer; }}
 button[hidden] {{ display: none; }}
 input {{ flex: 1; min-width: 60px; accent-color: {COLORS["accent"]}; }}
@@ -150,19 +151,19 @@ button:focus-visible, input:focus-visible {{ outline: 3px solid {COLORS["accent"
 .date {{ font-variant-numeric: tabular-nums; min-width: 92px; text-align: right; }}
 .head {{ display: flex; justify-content: space-between; gap: 12px; color: {COLORS["muted"]}; margin-bottom: 6px; }}
 .head b {{ color: {COLORS["text"]}; font-variant-numeric: tabular-nums; white-space: nowrap; }}
-.plot {{ position: relative; height: 130px; background: {COLORS["canvas"]}; border-radius: {RADIUS["control"]}px; }}
+.plot {{ position: relative; height: 130px; background: {COLORS["sidebar"]}; border-radius: {RADIUS["control"]}px; }}
 svg {{ position: absolute; inset: 0; width: 100%; height: 100%; }}
 path {{ fill: none; vector-effect: non-scaling-stroke; }}
 .ghost {{ stroke: {COLORS["neutral_fill"]}; stroke-width: 1.5px; }}
 .line {{ stroke-width: 2.5px; }}
 .price .line {{ stroke: {COLORS["accent"]}; }}
-.margin .line {{ stroke: {STATUS["breach"][0]}; }}
+.margin .line {{ stroke: {COLORS["text"]}; }}
 .reveal {{ position: absolute; inset: 0; }}
 .dot {{ position: absolute; width: 11px; height: 11px; border-radius: 50%; transform: translate(-50%, -50%);
   background: {COLORS["text"]}; border: 2px solid #FFFFFF; }}
 .breach {{ position: absolute; top: 0; bottom: 0; border-left: 2px dashed {STATUS["breach"][0]}; }}
 .breach[hidden] {{ display: none; }}
-.gauge {{ position: relative; height: 26px; background: {COLORS["canvas"]}; border-radius: 8px; overflow: hidden; }}
+.gauge {{ position: relative; height: 26px; background: {COLORS["sidebar"]}; border-radius: 8px; overflow: hidden; }}
 .gauge i {{ position: absolute; top: 0; bottom: 0; background: {COLORS["accent"]}; }}
 .gauge i.short {{ background: {STATUS["breach"][0]}; }}
 .gauge span {{ position: absolute; left: 50%; top: 0; bottom: 0; border-left: 2px solid {COLORS["text"]}; }}

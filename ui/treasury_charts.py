@@ -17,20 +17,17 @@ from plotly.subplots import make_subplots
 from ui.charts import VALUE_COLUMN_PX, _bridge_range, horizontal_bridge
 from ui.theme import (
     COLORS,
-    FONT_MONO,
     FONT_SIZES,
     MARK,
     SLATE,
-    STATUS,
     apply_institutional_layout,
     fmt_number,
     money_divisor,
     wrap_label,
 )
 
-BREACH, CAUTION, HEALTHY = MARK["breach"], MARK["caution"], MARK["healthy"]
-BREACH_TEXT = STATUS["breach"][0]
-SERIES = ["#0071E3", "#6E6E73", "#9A3412", "#166534", "#6D4A3C", "#7C8DA6", "#1D1D1F"]
+BREACH = MARK["breach"]
+SERIES = [COLORS["accent"], SLATE[0], COLORS["text"], "#7DB6F2", COLORS["muted"]]
 
 
 def _usd(values, divisor: float | None = None):
@@ -51,18 +48,18 @@ def build_treasury_path_chart(ledger: pd.DataFrame, min_cash: float, divisor: fl
     fig.add_trace(go.Scatter(x=x, y=_usd(ledger["cash"], divisor), name="Unrestricted cash",
                              line=dict(color=COLORS["reference"], width=1.5, dash="dot"),
                              hovertemplate=f"%{{x|%Y-%m-%d}}: %{{y:,.2f}} {unit}<extra>Cash</extra>"), row=1, col=1)
-    fig.add_hline(y=float(_usd([min_cash], divisor)[0]), line=dict(color=BREACH, dash="dash", width=1), row=1, col=1)
+    fig.add_hline(y=float(_usd([min_cash], divisor)[0]), line=dict(color=COLORS["reference"], width=1), row=1, col=1)
     short = ledger["shortfall"].to_numpy() > 1e-6
     if short.any():
         fig.add_trace(go.Bar(x=x[short], y=-_usd(ledger["shortfall"][short], divisor), name="Unfunded shortfall",
-                             marker_color=BREACH, opacity=0.6,
+                             marker_color=BREACH, opacity=0.85,
                              hovertemplate=f"%{{x|%Y-%m-%d}}: %{{y:,.2f}} {unit}<extra>Shortfall</extra>"), row=1, col=1)
     fig.add_trace(go.Scatter(x=x, y=_usd(ledger["reported_borrowing_base"], divisor), name="Reported borrowing base",
-                             line=dict(color=HEALTHY, width=1.5)), row=2, col=1)
+                             line=dict(color=SLATE[0], width=1.6)), row=2, col=1)
     fig.add_trace(go.Scatter(x=x, y=_usd(ledger["permitted"], divisor), name="Permitted (min of base, commitment)",
                              line=dict(color=COLORS["reference"], width=1, dash="dash")), row=2, col=1)
     fig.add_trace(go.Scatter(x=x, y=_usd(ledger["revolver_drawn"], divisor), name="Revolver drawn",
-                             line=dict(color=CAUTION, width=2)), row=2, col=1)
+                             line=dict(color=COLORS["text"], width=1.8)), row=2, col=1)
     apply_institutional_layout(fig, height=520)
     fig.update_yaxes(title_text=f"Liquidity ({unit})", row=1, col=1)
     fig.update_yaxes(title_text=f"Facility ({unit})", row=2, col=1)
@@ -94,7 +91,7 @@ def build_cash_flow_waterfall(ledger: pd.DataFrame, divisor: float | None = None
     closing = float(_usd([ledger["cash"].iloc[-1]], divisor)[0])
     text = [fmt_number(v if v is not None else closing, signed=m == "relative")
             for v, m in zip(vals, measure)]
-    fig = horizontal_bridge(labels, measure, vals, text, colors=(HEALTHY, BREACH, COLORS["accent"]),
+    fig = horizontal_bridge(labels, measure, vals, text, colors=(COLORS["accent_hover"], SLATE[0], COLORS["accent"]),
                             hover_text=[f"{t} {unit}" for t in text], name="Cash flow", axis_format=None,
                             xaxis_title=unit)
     running, points = 0.0, []
@@ -130,25 +127,27 @@ def build_distribution_chart(samples: Sequence[float], marker: float | None, xla
     fig = go.Figure(go.Histogram(x=x, nbinsx=50, marker_color=SLATE[1],
                                  hovertemplate="%{x:,.2f}: %{y} paths<extra></extra>"))
     if marker is not None:
-        fig.add_vline(x=float(_usd([marker])[0]), line=dict(color=BREACH, dash="dash", width=1.5),
+        fig.add_vline(x=float(_usd([marker])[0]), line=dict(color=COLORS["text"], dash="dash", width=1.2),
                       annotation_text=marker_label, annotation_position="top right",
-                      annotation_font=dict(size=FONT_SIZES["small"], color=BREACH_TEXT))
+                      annotation_font=dict(size=FONT_SIZES["small"], color=COLORS["text"]))
     apply_institutional_layout(fig, height=320, yaxis_title="Paths", xaxis_title=xlabel)
     fig.update_layout(showlegend=False, bargap=0.05, hovermode="closest", margin=dict(t=28))
     return fig
 
 
 def build_sensitivity_bars(df: pd.DataFrame) -> go.Figure:
-    """Minimum liquidity per assumption. Values sit in a right-hand column, clear of bars and axis labels."""
+    """Minimum liquidity per assumption; bars equal to the first (static) case stay grey, so what differs stands out.
+    Values sit in a right-hand column, clear of bars and axis labels."""
     names = df["assumption"].tolist()
     y = [wrap_label(v, 24) for v in names]
     x = _usd(df["min_liquidity"]).tolist()
-    fig = go.Figure(go.Bar(x=x, y=y, orientation="h", marker_color=[BREACH if v < 0 else COLORS["accent"] for v in x],
+    fig = go.Figure(go.Bar(x=x, y=y, orientation="h", marker_color=[SLATE[1] if abs(v - x[0]) < 0.005 else BREACH if v < 0 else COLORS["accent"]
+                                         for v in x],
                            customdata=names, hovertemplate="%{customdata}: %{x:,.2f} USD M<extra></extra>"))
     for label, v in zip(y, x):
         fig.add_annotation(x=1.0, xref="paper", y=label, yref="y", xanchor="right", xshift=VALUE_COLUMN_PX - 20,
                            showarrow=False, text=fmt_number(v),
-                           font=dict(size=FONT_SIZES["small"], color=COLORS["text"], family=FONT_MONO))
+                           font=dict(size=FONT_SIZES["small"], color=COLORS["text"]))
     fig.add_vline(x=0, line=dict(color=COLORS["reference"], width=1))
     apply_institutional_layout(fig, height=max(260, 60 + 44 * len(y)), xaxis_title="Minimum liquidity (USD M)")
     fig.update_layout(showlegend=False, hovermode="closest", margin=dict(l=8, r=VALUE_COLUMN_PX - 16, t=12))
@@ -208,10 +207,10 @@ def build_case_price_chart(dates: pd.DatetimeIndex, prices: np.ndarray, basis: n
                                  line=dict(color=COLORS["reference"], width=1, dash="dot"),
                                  hovertemplate="%{x|%Y-%m-%d}: %{y:,.2f} EUR/MWh<extra>Synthetic</extra>"), row=1, col=1)
     fig.add_trace(go.Scatter(x=dates, y=np.asarray(ledger["cum_vm"]) / 1e6, name="Cumulative variation margin",
-                             line=dict(color=BREACH, width=1.8),
+                             line=dict(color=COLORS["text"], width=1.8),
                              hovertemplate="%{x|%Y-%m-%d}: %{y:,.2f} EUR M<extra>Cumulative VM</extra>"), row=2, col=1)
     fig.add_trace(go.Scatter(x=dates, y=np.asarray(ledger["im_posted"]) / 1e6, name="Initial margin posted",
-                             line=dict(color=CAUTION, width=1.5),
+                             line=dict(color=SLATE[0], width=1.6),
                              hovertemplate="%{x|%Y-%m-%d}: %{y:,.2f} EUR M<extra>IM posted</extra>"), row=2, col=1)
     apply_institutional_layout(fig, height=480)
     fig.update_yaxes(title_text="EUR/MWh", row=1, col=1)
@@ -226,6 +225,6 @@ def build_case_liquidity_chart(dates: pd.DatetimeIndex, ledgers: Mapping[str, Ma
         fig.add_trace(go.Scatter(x=dates, y=np.asarray(ledgers[n]["cash"]) / 1e6, name=wrap_label(n, 30),
                                  line=dict(color=SERIES[i % len(SERIES)], width=1.6),
                                  hovertemplate="%{x|%Y-%m-%d}: %{y:,.2f} EUR M<extra>" + n + "</extra>"))
-    fig.add_hline(y=0, line=dict(color=BREACH, dash="dash", width=1))
+    fig.add_hline(y=0, line=dict(color=COLORS["reference"], width=1))
     apply_institutional_layout(fig, height=400, yaxis_title="Unrestricted cash after same-day funding (EUR M)")
     return fig

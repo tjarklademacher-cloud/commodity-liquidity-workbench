@@ -37,7 +37,6 @@ from ui.theme import (
     RUNWAY_USES,
     STATUS,
     display_currency,
-    FONT_SIZES,
     MINUS,
     fmt_millions,
     fmt_number,
@@ -104,25 +103,45 @@ def _html(markup: str) -> str:
 
 
 def _status_badge(text: str, status: str, css_class: str = "badge") -> str:
-    color, bg = STATUS[status]
-    return f'<span class="{css_class}" style="color:{color};background:{bg};">{html.escape(text)}</span>'
+    return f'<span class="{css_class}" style="color:{STATUS[status][0]};">{html.escape(text)}</span>'
+
+
+_SENTENCE_END = re.compile(r"(?<!vs)(?<=[.?!]) (?=[A-Z0-9\u2212+])")
+
+
+def split_lead(text: str) -> tuple[str, str]:
+    """First sentence and the rest. Only the first one stays on the page; the rest opens on request."""
+    parts = _SENTENCE_END.split(text.strip(), maxsplit=1)
+    return parts[0], parts[1] if len(parts) > 1 else ""
+
+
+def _tooltip(text: str) -> str | None:
+    """Plain text for a Markdown tooltip: a "$" pair would start a formula."""
+    return text.replace("$", "\\$") or None
 
 
 def render_header(data_status: tuple[str, str]) -> None:
     """Page title and where the prices come from."""
     status_label, status = data_status
-    dot_color = STATUS[status][0] if status != "neutral" else COLORS["accent"]
+    dot_color = STATUS[status][0] if status != "neutral" else COLORS["muted"]
     st.markdown(
         '<div class="app-header"><div class="title">Commodity Liquidity Workbench</div>'
         f'<div class="chip"><span class="dot" style="background:{dot_color};"></span>{html.escape(status_label)}</div>'
         "</div>", unsafe_allow_html=True)
 
 
-def render_regime_pill(slot: Any, regime: Any) -> None:
-    """Regime of the active scenario, shown in the scenario bar."""
-    color, bg = STATUS[regime_status(regime)]
-    slot.markdown(f'<div class="regime-pill" role="status" style="color:{color};background-color:{bg};">'
-                  f"{html.escape(regime_label(regime))}</div>", unsafe_allow_html=True)
+def render_scenario_state(slot: Any, regime: Any, scenario: str, net_buffer: float | None = None) -> None:
+    """State of the active scenario, at the end of the scenario bar: the only place that names it on a page.
+
+    Overview prints the buffer as its headline; every other section passes `net_buffer` to carry it here.
+    """
+    color, _ = STATUS[regime_status(regime)]
+    figure = f'<span class="num">{fmt_signed_millions(net_buffer)}</span>' if net_buffer is not None else ""
+    note = f"Net liquidity buffer, {scenario}" if net_buffer is not None else scenario
+    slot.markdown(f'<div class="summary-strip" role="status" title="{html.escape(note)}"><div class="state" '
+                  f'style="color:{color};">{figure}<span class="dot" style="background:{color};"></span>'
+                  f'{html.escape(regime_label(regime))}</div><div class="k">{html.escape(note)}</div></div>',
+                  unsafe_allow_html=True)
 
 
 def render_footer(meta: Sequence[tuple[str, str]]) -> None:
@@ -132,16 +151,20 @@ def render_footer(meta: Sequence[tuple[str, str]]) -> None:
                 unsafe_allow_html=True)
 
 
-def _kpi_html(card: dict[str, Any]) -> str:
+MAX_FIGURES = 4
+
+
+def _figure_html(card: dict[str, Any]) -> str:
+    """One figure: label, number, short note. A state colours the number and is named in the note."""
     status = card.get("status")
-    badge = _status_badge(card["status_text"], status, "status") if status and card.get("status_text") else ""
+    color = STATUS[status][0] if status and card.get("status_text") else ""
+    flag = (f'<span class="flag" style="color:{color};">{html.escape(card["status_text"])}.</span> ' if color else "")
     # An amount never breaks between its sign and its currency.
     text = re.sub(rf"([{MINUS}+][^\s\d]+[\d.,]+M?)", r'<span class="nowrap">\1</span>', card.get("context") or "")
-    context = f'<div class="context">{text}</div>' if text else ""
-    return (
-        f'<div class="kpi"><div class="kpi-top"><span class="eyebrow">{html.escape(card["label"])}</span>'
-        f'{badge}</div><div class="value">{html.escape(card["value"])}</div>{context}</div>'
-    )
+    context = f'<div class="context">{flag}{text}</div>' if text or flag else ""
+    tint = f' style="color:{color};"' if color else ""
+    return (f'<div class="figure"><div class="label">{html.escape(card["label"])}</div>'
+            f'<div class="value"{tint}>{html.escape(card["value"])}</div>{context}</div>')
 
 
 def _runway_track(label: str, total: float, segments: Sequence[tuple[str, float]], palette: Sequence[str],
@@ -193,42 +216,48 @@ def track_change(net_buffer: float) -> float | None:
 
 def render_verdict(primary: dict[str, Any], sources: Sequence[tuple[str, float]],
                    uses: Sequence[tuple[str, float]], change: float | None = None) -> None:
-    """Liquidity verdict: the headline buffer, its state and reason, and the runway that produces it.
+    """Liquidity verdict: the headline buffer, its reason, and the bars that produce it. The state itself is named once,
+    in the scenario bar; here it colours a negative number.
 
     `primary` keys: label, amount (USD), context (trusted HTML built by the app), status and status_text.
     """
-    color, bg = STATUS[primary["status"]]
+    color = STATUS["breach"][0] if primary["amount"] < 0 else COLORS["text"]
     text = fmt_signed_millions(primary["amount"])
-    chip = f'<span class="change">{fmt_signed_millions(change)} vs. previous</span>' if change is not None else ""
+    chip = f'<div class="change">{fmt_signed_millions(change)} vs. previous</div>' if change is not None else ""
     with st.container(key="hero"):
-        st.markdown(
-            f'<div class="verdict"><span class="accent" style="background-color:{color};"></span>'
-            f'<div class="sr-only" role="status">{html.escape(primary["label"])} <div class="value">{text}</div> '
-            f'{html.escape(primary["status_text"])}</div></div>', unsafe_allow_html=True)
         left, right = st.columns([1, 1.45], gap="large", vertical_alignment="center")
         with left:
-            st.markdown(f'<div class="eyebrow">{html.escape(primary["label"])}</div>', unsafe_allow_html=True)
-            counting_number(text, primary["amount"] / money_divisor(), display_currency().symbol,
-                            fmt_signed_millions(-1e6)[0], key="hero_number")
             st.markdown(
-                f'<span class="status" style="color:{color};background-color:{bg};">'
-                f'{html.escape(primary["status_text"])}</span>{chip}<div class="context">{primary["context"]}</div>',
-                unsafe_allow_html=True)
+                f'<div class="verdict"><div class="eyebrow" aria-hidden="true">{html.escape(primary["label"])}</div>'
+                f'<div class="sr-only">{html.escape(primary["label"])} <div class="value">{text}</div> '
+                f'{html.escape(primary["status_text"])}</div></div>', unsafe_allow_html=True)
+            counting_number(text, primary["amount"] / money_divisor(), display_currency().symbol,
+                            fmt_signed_millions(-1e6)[0], color=color, key="hero_number")
+            st.markdown(f'{chip}<div class="context">{primary["context"]}</div>', unsafe_allow_html=True)
         with right:
             st.markdown(runway_html(sources, uses), unsafe_allow_html=True)
 
 
 def render_kpi_row(cards: Sequence[dict[str, Any]]) -> None:
-    """Equal-weight metric row. The n-class picks a layout in which every row is full at any width."""
-    body = "".join(_kpi_html(c) for c in cards)
-    st.markdown(f'<div class="kpi-wrap"><div class="kpi-row n{len(cards)}">{body}</div></div>',
+    """Figures in one unboxed row, the most important first. From the fifth on they fold into "More figures"."""
+    shown, rest = cards[:MAX_FIGURES], cards[MAX_FIGURES:]
+    body = "".join(_figure_html(c) for c in shown)
+    more = ""
+    if rest:
+        rows = "".join(
+            f'<div class="audit-row"><span class="k">{html.escape(c["label"])}<small>{c.get("context") or ""}</small></span>'
+            f'<span class="v">{html.escape(c["value"])}</span></div>' for c in rest)
+        more = f'<details class="more"><summary>More figures</summary>{rows}</details>'
+    st.markdown(f'<div class="figures"><div class="figure-row n{len(shown)}">{body}</div>{more}</div>',
                 unsafe_allow_html=True)
 
 
 def section_head(title: str, subtitle: str = "") -> None:
-    sub = f'<div class="sub">{html.escape(subtitle)}</div>' if subtitle else ""
+    """Heading with at most one sentence below it. Further sentences move into the help tooltip."""
+    lead, rest = split_lead(subtitle)
+    sub = f'<div class="sub">{html.escape(lead)}</div>' if lead else ""
     st.markdown(f'<div class="section-head"><div class="title">{html.escape(title)}</div>{sub}</div>',
-                unsafe_allow_html=True)
+                unsafe_allow_html=True, help=_tooltip(rest))
 
 
 # How a table column prints its values. Money comes in as USD and is shown in reporting-currency millions.
@@ -291,15 +320,22 @@ def show_table(df: pd.DataFrame, cols: Sequence[Col], *, details: Sequence[Col] 
                  column_config={c.header: st.column_config.Column(width=c.width) for c in cols if c.width})
 
 
-def step_head(number: int, question: str, answer: str = "") -> None:
+def step_head(number: int | None, question: str, answer: str = "", note: str = "") -> None:
     """One step of the Overview story: a question and, if there is one, its answer in a sentence."""
     sub = f'<div class="answer">{html.escape(answer)}</div>' if answer else ""
-    st.markdown(f'<div class="step-head"><span class="n">{number}</span><div><h2>{html.escape(question)}</h2>{sub}'
-                '</div></div>', unsafe_allow_html=True)
+    n = f'<span class="n">{number}</span>' if number else ""
+    st.markdown(f'<div class="step-head{" first" if number == 1 else ""}"><h2>{n}{html.escape(question)}</h2>{sub}</div>',
+                unsafe_allow_html=True, help=_tooltip(note))
 
 
 def provenance_note(text: str) -> None:
-    st.markdown(f'<div class="provenance">{html.escape(text)}</div>', unsafe_allow_html=True)
+    """Method or source note. One sentence stays visible; a longer note opens on request."""
+    lead, rest = split_lead(text)
+    if len(rest) < 60:
+        st.markdown(f'<div class="provenance">{html.escape(text)}</div>', unsafe_allow_html=True)
+        return
+    st.markdown(f'<details class="note"><summary>{html.escape(lead)} <span class="cue">Read more</span></summary>'
+                f"{html.escape(rest)}</details>", unsafe_allow_html=True)
 
 
 def _dismiss_intro() -> None:
@@ -311,22 +347,12 @@ def render_intro() -> None:
     if st.session_state.get("intro_dismissed"):
         return
     with st.container(key="hint", horizontal=True, vertical_alignment="center", gap="small"):
-        st.markdown('<div class="hint-text"><b>Start here.</b> Can a fully hedged merchant still run out of cash? '
-                    'Move the price shock above and watch the bars.</div>', unsafe_allow_html=True, width="stretch")
-        st.button("Got it", key="intro_dismiss_btn", on_click=_dismiss_intro, type="tertiary")
+        st.markdown('<div class="hint-text">Can a fully hedged merchant still run out of cash? '
+                    'Move the price shock above and watch the bars.</div>', unsafe_allow_html=True, width="content")
+        st.button("Dismiss", key="intro_dismiss_btn", on_click=_dismiss_intro, type="tertiary")
 
 
-def render_summary_strip(net_buffer: float, regime: Any, scenario: str) -> None:
-    """The headline in one line, for every section except Overview."""
-    color, bg = STATUS[regime_status(regime)]
-    st.markdown(
-        '<div class="summary-strip"><span class="k">Net liquidity buffer</span>'
-        f'<b class="num">{fmt_signed_millions(net_buffer)}</b>'
-        f'<span class="badge" style="color:{color};background-color:{bg};">{html.escape(regime_label(regime))}</span>'
-        f'<span class="k">{html.escape(scenario)}</span></div>', unsafe_allow_html=True)
-
-
-@st.dialog("Methodology and use case", position="right", width="medium")
+@st.dialog("Guide", position="right", width="medium")
 def methodology_drawer() -> None:
     """Commercial brief: the problem and what each module measures."""
     st.markdown(
@@ -353,7 +379,7 @@ fixes it. A last block repeats the scenario day by day.
 haircuts, receivable aging and advance rates, and a single-buyer cap solved as a fixed point. CSV and
 JSON certificate export.
 
-**Stress sweep.** Parallel shocks from -20% to +20%: where margin calls exhaust liquidity and where
+**Stress sweep.** Parallel shocks from −20% to +20%: where margin calls exhaust liquidity and where
 the base falls below the drawn balance, with a briefing on where the risk sits.
 
 **Comparison.** Baseline, active scenario and a saved alternative side by side, and which input moves the
@@ -416,13 +442,12 @@ def render_author_panel() -> None:
 
 def action_checks(action: Any) -> tuple[tuple[str, str], tuple[str, str] | None]:
     """The two separate checks of a funding action as (text, status). The second is None if it was not run."""
-    static = (("Covers the static gap", "healthy") if action.feasible
-              else ("Does not cover the static gap", "neutral"))
+    static = ("Covered", "healthy") if action.feasible else ("Not covered", "neutral")
     if action.covers_daily is None:
         return static, None
     if action.covers_daily:
-        return static, ("Covers the daily peak", "healthy")
-    return static, (f"Daily peak still short by {fmt_millions(action.daily_gap_left_usd)}", "caution")
+        return static, ("Covered", "healthy")
+    return static, (f"Short by {fmt_millions(action.daily_gap_left_usd)}", "caution")
 
 
 def action_both_text(action: Any, draw_delay_days: int | None) -> str:
@@ -438,52 +463,46 @@ def action_both_text(action: Any, draw_delay_days: int | None) -> str:
 
 
 def render_action_list(actions: Sequence[Any], draw_delay_days: int | None = None) -> None:
-    """Ranked remedial actions as wrapped rows: label, both checks and size, then how and trade-off."""
+    """Ranked remedial actions, one aligned row each: name, size and both checks. How and trade-off open below."""
     rows = []
     for i, a in enumerate(actions, start=1):
-        size = fmt_millions(a.required_usd) if a.required_usd is not None else "No size closes it"
+        size = fmt_millions(a.required_usd) if a.required_usd is not None else "No size"
         static, daily = action_checks(a)
-        badge = " ".join(_status_badge(text, status) for text, status in (static, daily) if text) if daily else \
-            _status_badge(*static)
+        cells = "".join(
+            f'<span class="check"><span class="what">{what}: </span>'
+            f"{_status_badge(*check) if check else 'Not tested'}</span>"
+            for what, check in (("Static gap", static), ("Daily peak", daily)))
         both = action_both_text(a, draw_delay_days)
         cap = (f" Can contribute up to {fmt_millions(a.capacity_usd)}." if a.capacity_usd is not None
                and not a.feasible else "")
         rows.append(
-            f'<div class="audit-row" style="display:block;"><div style="display:flex;justify-content:space-between;'
-            f'gap:12px;"><span><b>{i}. {html.escape(a.label)}</b> {badge}</span>'
-            f'<span class="v">{size}</span></div><div style="color:{COLORS["text_secondary"]};margin-top:2px;">'
-            f'{html.escape(a.detail)}{html.escape(cap)} {html.escape(both)}</div>'
-            f'<div style="color:{COLORS["muted"]};font-size:{FONT_SIZES["small"]}px;">'
-            f"Trade-off: {html.escape(a.side_effect)}</div></div>"
+            f'<details><summary class="cells"><span class="arrow" aria-hidden="true">\u203a</span>'
+            f'<span class="name">{i}. {html.escape(a.label)}</span><span class="amount">{size}</span>{cells}</summary>'
+            f'<div class="body"><div>{html.escape(a.detail)}{html.escape(cap)} {html.escape(both)}</div>'
+            f"<div>Trade-off: {html.escape(a.side_effect)}</div></div></details>"
         )
-    st.markdown(f"<div>{''.join(rows)}</div>", unsafe_allow_html=True)
+    head = ('<div class="cells head"><span></span><span>Action</span><span class="amount">Amount</span>'
+            "<span>Static gap</span><span>Daily peak</span></div>")
+    st.markdown(f'<div class="actions">{head}{"".join(rows)}</div>', unsafe_allow_html=True)
 
 
-def render_trigger_list(triggers: Sequence[Any], label_fn: Any, status_fn: Any) -> None:
+def render_trigger_list(triggers: Sequence[Any], label_fn: Any) -> None:
     rows = "".join(
-        f'<div class="briefing-item"><span class="marker" style="background:{STATUS[status_fn(t.regime)][0]};">'
-        f'</span><span><b class="num">{fmt_shock(t.shock_pct, 2)}</b> {html.escape(label_fn(t.regime))}: '
-        f"{html.escape(t.description)}</span></div>"
+        f'<div class="trigger"><span class="num">{fmt_shock(t.shock_pct, 2)}</span>'
+        f'<span class="what"><b>{html.escape(label_fn(t.regime))}</b>{html.escape(t.description)}</span></div>'
         for t in triggers
     )
     st.markdown(f"<div>{rows}</div>", unsafe_allow_html=True)
 
 
-def render_briefing(items: Sequence[tuple[str, str]]) -> None:
-    """Findings as a grid that fills its rows, so the panel can run the full page width.
-
-    Items are (status, trusted_html); the marker colour repeats a state already named in the text.
-    """
-    rows = "".join(
-        f'<div class="briefing-item"><span class="marker" style="background:{STATUS[status][0]};"></span>'
-        f"<span>{text}</span></div>"
-        for status, text in items
-    )
+def render_briefing(items: Sequence[str]) -> None:
+    """Findings (trusted HTML) as plain sentences in columns."""
+    rows = "".join(f'<div class="briefing-item">{text}</div>' for text in items)
     st.markdown(f'<div class="briefing">{rows}</div>', unsafe_allow_html=True)
 
 
 def render_audit_rows(rows: Sequence[tuple[str, str, bool]]) -> None:
-    """Label/value rows. Each row: (label, trusted_html_value, is_text). Numbers render in the mono face."""
+    """Label/value rows. Each row: (label, trusted_html_value, is_text). Numbers use tabular figures."""
     body = "".join(
         f'<div class="audit-row"><span class="k">{html.escape(k)}</span>'
         f'<span class="v{" text" if is_text else ""}">{v}</span></div>'
@@ -665,15 +684,14 @@ def parse_receivables(edited: pd.DataFrame) -> tuple[list[ReceivableItem], list[
 def certificate_download_buttons(
     bb_result: BorrowingBaseResult, stress_result: StressScenarioResult, market: MarketLoadResult
 ) -> None:
-    # Stacked, not side by side: in this narrow column two buttons would truncate their labels.
     stamp = file_stamp(market)
-    with st.container(gap="small"):
+    with st.container(horizontal=True, gap="small"):
         st.download_button(
             "Certificate CSV",
             data=build_bb_certificate_csv(bb_result, stress_result, market, HOUSE_NAME),
             file_name=f"borrowing_base_certificate_{stamp}.csv",
             mime="text/csv",
-            width="stretch",
+            width="content",
             key="dl_cert_csv",
             help="Borrowing base certificate in USD, the model currency.",
         )
@@ -682,7 +700,7 @@ def certificate_download_buttons(
             data=build_bb_certificate_json(bb_result, stress_result, market, HOUSE_NAME),
             file_name=f"borrowing_base_certificate_{stamp}.json",
             mime="application/json",
-            width="stretch",
+            width="content",
             key="dl_cert_json",
             help="Borrowing base certificate in USD, the model currency.",
         )
@@ -691,7 +709,7 @@ def certificate_download_buttons(
 def covenant_audit_rows(bb_result: BorrowingBaseResult) -> None:
     capped = ", ".join(bb_result.capped_buyer_names) or "None"
     ok = bb_result.final_borrowing_base >= bb_result.drawn_revolver
-    status = _status_badge("Covered" if ok else "Deficiency", "healthy" if ok else "breach")
+    status = _status_badge("Covered" if ok else "Collateral shortfall", "healthy" if ok else "breach")
     render_audit_rows(
         [
             ("Base vs. drawn balance", status, True),
@@ -757,9 +775,9 @@ def stress_methodology_expander() -> None:
             - `headroom = max(0, min(facility_limit, BB) − drawn_revolver)`
             - `futures MtM = −Σ hedged_qty × spot × shock` (short hedges lose when prices rally)
             - `IM step-up = im_stepup_fraction × baseline IM` when `max|shock| ≥ trigger` (1e-9 tolerance)
-            - `BB deficiency cure = max(0, drawn_revolver − shocked BB)`
+            - `deficiency cure = max(0, drawn_revolver − shocked BB)`
             - `net buffer = cash + shocked headroom + VM inflow − (VM call + IM step-up + cure)`
-            - Regime priority: Critical squeeze (buffer below 0), then Margin trap (VM call above new
-              headroom), then BB deficiency (cure above 0), otherwise Healthy.
+            - Regime priority: Out of cash (buffer below 0), then Margin trap (VM call above new
+              headroom), then Collateral shortfall (cure above 0), otherwise Healthy.
             """
         )

@@ -39,10 +39,10 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python
 | `core/scenario_comparison.py` | Scenario comparison and versioned JSON configurations (load_config validates) |
 | `ui/advanced_views.py` | Advanced widgets, margin/basis editors, dashboards, comparison, config callbacks |
 | `ui/report.py` | Self-contained HTML credit committee report (built on download click) |
-| `ui/theme.py` | Design system: light institutional tokens (mirrored in `.streamlit/config.toml`), semantic STATUS colours, commodity palette, Plotly layout, minimal CSS for custom HTML and `panel_*` containers |
+| `ui/theme.py` | Design system: quiet editorial tokens (mirrored in `.streamlit/config.toml`), semantic STATUS colours, commodity palette, Plotly layout, minimal CSS for custom HTML and `panel_*` containers |
 | `ui/charts.py` | The original six Plotly figures plus gauge, donut, regime ribbon, heatmap, MC, correlation, replay |
 | `ui/cache.py` | `st.cache_data` wrappers (live TTL 900s, scenario suite, Monte Carlo) and data-status label |
-| `ui/components.py` | Hero, KPI cards with sparklines, regime banner, insights, validated editors, exports, audits |
+| `ui/components.py` | Header, scenario state, headline, figure rows, headings, action rows, validated editors, exports, audits |
 | `core/units.py` | Unit and currency conversion; cross-dimension conversion needs an explicit factor |
 | `core/treasury_schemas.py` | Typed inputs of the daily engine (instruments, positions, counterparties, facility, policies) |
 | `core/futures_curve.py` | MarketPaths: calendar, synthetic curve, rolls, EWMA path volatility, OU basis |
@@ -146,6 +146,10 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python
   `details`. In charts write `%{y:$,.2f}` and `tickformat=MONEY_TICKS`, never a literal "$" before a value.
 - Text sizes: `FONT_SIZES` (12, 14, 17, 20, 26) plus `FONT_DISPLAY`; at least 12 px in charts. Durations: `MOTION`;
   every animation must stop under `prefers-reduced-motion: reduce`. Cards that open nothing do not lift on hover.
+- Quiet editorial: white page, 1px rules and whitespace, no cards, no box in a box, no coloured side bars. At most four figures
+  in a row (`render_kpi_row` folds the rest). `section_head`/`provenance_note` show the first sentence and fold the rest, so put
+  the sentence that matters first. Name a state once per view, with `regime_label` (Out of cash, Collateral shortfall).
+- Chart colours: blue main series, slate comparisons and outflows, red only below zero or unfunded; regime tint `ZONE_TINT`.
 - One headline: the static stress buffer. Daily-engine figures appear in their own block with the reason they differ.
   Every probability label names horizon and starting point. "Liquidity-at-Risk" is only the deterioration measure.
 - Sample prices are always labelled "Synthetic sample prices", without a date. Buyers in the default book are fictional.

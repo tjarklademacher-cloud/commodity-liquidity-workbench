@@ -102,7 +102,7 @@ def test_report_html(market, default_positions, default_receivables, default_ter
     usd = build_report_html(DisplayCurrency(), market, default_terms, bb, stress, sweep, mc, runway, plan,
                             "Parallel +14%", "test explanation")
     assert usd.startswith("<!DOCTYPE html>")
-    assert "Lademacher Commodities" in usd and "−$1.79M" in usd and "Critical squeeze" in usd
+    assert "Lademacher Commodities" in usd and "−$1.79M" in usd and "Out of cash" in usd
     assert usd.count("plotly.js v") <= 2 and "Plotly.newPlot" in usd
     eur = build_report_html(EUR, market, default_terms, bb, stress, sweep, mc, runway, plan, "Parallel +14%", "x")
     assert "−€1.43M" in eur and "1.2500 USD per EUR" in eur

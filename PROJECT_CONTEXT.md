@@ -3,7 +3,7 @@
 Complete hand-over context for the **Commodity Liquidity Workbench**. Read this first in a new conversation.
 `CLAUDE.md` is the short rule sheet; `README.md` is the public-facing brief; this file is the full picture.
 
-Last updated: 2026-12-24, on branch `feature/professional-product` after the product redesign (section 16, 363 tests
+Last updated: 2026-12-25, on branch `feature/quiet-editorial` after the quiet editorial redesign (section 17, 363 tests
 passing). The November model upgrade is described in section 15, `docs/METHODOLOGY.md` and
 `docs/IMPLEMENTATION_STATUS.md`.
 
@@ -279,7 +279,8 @@ net_liquidity_buffer (NLB) = resources - outflows
 ```
 Regimes, strict priority: `CRITICAL_SQUEEZE` (NLB < 0), then `MARGIN_TRAP_WARNING` (VM not covered by the
 margin line exceeds the increase in headroom), then `BB_DEFICIENCY_WARNING` (cure > 0), else `HEALTHY`.
-UI labels: Critical squeeze, Margin trap, BB deficiency, Healthy.
+UI labels (`REGIME_LABELS`): Out of cash, Margin trap, Collateral shortfall, Healthy. Enum values and saved files keep
+their old names.
 
 Sweep: 41 parallel shocks `np.round(np.linspace(-0.20, 0.20, 41), 6)` (rounding makes +0.10 exact).
 Breakevens are linear interpolations: upside where NLB crosses zero, downside where shocked BB crosses drawn.
@@ -336,10 +337,10 @@ Current default book (`tests/test_default_book.py`):
 | 17.5% / 20% cap tiers | 147.00M / 147.00M (none capped) |
 | Baseline headroom / NLB | 7.00M / +12.50M Healthy (base already above the 140M limit) |
 | +1% | NLB +11.57M Margin trap |
-| +14% (default) | BB 158.09M, VM 13.09M, IM 1.20M, NLB -1.79M Critical squeeze |
+| +14% (default) | BB 158.09M, VM 13.09M, IM 1.20M, NLB -1.79M Out of cash |
 | -20% | BB 126.17M, VM inflow 18.70M, cure 6.83M, NLB +16.16M BB deficiency |
-| Breakevens | squeeze +12.09%, deficiency -12.72% |
-| Sweep regime counts | Healthy 13, Margin trap 12, BB deficiency 8, Critical squeeze 8 |
+| Breakevens | out of cash +12.09%, collateral shortfall -12.72% |
+| Sweep regime counts | Healthy 13, Margin trap 12, Collateral shortfall 8, Out of cash 8 |
 | Contingency plan at +14% | shortfall 1.79M; cash / margin line / limit increase 1.79M each; hedge cut 14% |
 | Single-commodity breaking rallies | Gold +46.3%, Copper +55.6%, Cocoa +53.1%; Lumber, Coffee, Sugar none to +100% |
 
@@ -366,14 +367,16 @@ covered before August 2022.
 - **Header**: title, data-source chip ("Synthetic sample prices" or the live date), and three buttons: Guide
   (methodology drawer), Report (HTML download), Settings (right-hand drawer: model, market data, simulation,
   configuration, share link, reset, author).
-- **Scenario bar** (`scenario_bar`, sticky): shock slider, preset (applies when picked), per-commodity shocks, regime.
+- **Scenario bar** (`scenario_bar`, sticky): shock slider, preset (applies when picked), per-commodity shocks, and the state
+  of the scenario (`render_scenario_state`), the only place that names it. The sidebar starts closed ("Facility inputs").
 - **Sections and tabs** (sticky, stable keys `tabs_main`, `tabs_collateral`, `tabs_stress`, `tabs_treasury`,
   `tabs_plan`): Overview; Collateral (Borrowing base, Inventory, Receivables); Stress (Stress sweep, Scenario heatmap,
   Comparison, Monte Carlo, Replays, Case study 2022); Treasury (Daily cash, Credit); Plan (Funding plan, Hedging).
-- **Overview**: dismissible hint; "Can we pay?" (hero: counting headline, change chip, regime, runway bars that reconcile
-  to the printed buffer); "When does it break?" (buffer chart with named zones and breakevens); "What fixes it?" (top
+- **Overview**: dismissible one-line hint; "Can we pay?" (counting headline, one sentence, "Available" and "Cash calls" bars
+  that reconcile to the printed buffer); "When does it break?" (buffer chart with named zones and breakevens); "What fixes it?" (top
   three actions, each with two checks); "And day by day?" (daily engine, with the reason its figures differ).
-- **Other tabs** start with a one-line summary (buffer, regime, scenario), then the content.
+- **Other tabs** carry the buffer next to the state in the scenario bar, then start with their content. Settings that only
+  feed one result sit below it (margin, basis, ledger) or in a quiet expander above it (`quiet_*`).
 
 | Tab | Content |
 | --- | --- |
@@ -481,19 +484,24 @@ only (no LinkedIn, no public email). Every place the house name appears says it 
 
 ## 8. Design standards
 
-Light institutional theme, set natively in `.streamlit/config.toml` and mirrored in `ui/theme.py`
-(change both together).
+Quiet editorial: white page, alignment, whitespace and 1px rules instead of boxes. Set natively in
+`.streamlit/config.toml` and mirrored in `ui/theme.py` (change both together).
 
-- Canvas `#F5F5F7`, surfaces `#FFFFFF`, sidebar `#FBFBFD`, borders `#E5E5EA`; text `#1D1D1F` / `#424245` / `#6E6E73`;
-  accent `#0071E3`, small blue text `#0060C2`.
+- Canvas and surfaces `#FFFFFF`, sidebar `#FAFAFB`; text `#1D1D1F` / `#424245` / `#6E6E73`; one accent `#0071E3`, small
+  blue text `#0060C2`. One dominant figure per view. Radius 8 px. Shadows only on dialogs, menus and tooltips.
+- No box inside a box. A `panel_*` container is a top rule and a heading; `panel_plain_*` has no rule. A figure row shows at
+  most four figures (`MAX_FIGURES`), the rest open under "More figures".
+- One sentence under a heading: `section_head` and `provenance_note` keep the first sentence visible and move the rest into
+  the help tooltip or "Read more". Put the sentence that matters first; a colour that carries meaning is explained there.
+- Charts: blue is the main series, slate the comparison and every outflow, red only a value below zero or an unfunded day.
+  Regime tints come from `ZONE_TINT`, zone names stand above the plot. Volatility is one small panel per commodity.
 - Semantic status colours (`STATUS`), used only for states the model defines: healthy `#166534` on
-  `#ECFDF3`; caution `#9A3412` on `#FFF7ED` (margin trap, BB deficiency, data fallback); breach `#991B1B` on
-  `#FEF2F2` (critical squeeze, buffer below zero). Never invent thresholds to colour something.
-- Commodity colours with line dashes: Gold `#9B8018` solid, Copper `#AA5C35` dash, Lumber `#386A52` dot,
-  Cocoa `#6D4A3C` dashdot, Coffee `#3E2C23` longdash, Sugar `#7C8DA6` longdashdot; portfolio `#0F172A`;
-  reference lines `#64748B` dashed.
-- Text sizes `FONT_SIZES` (12, 14, 17, 20, 26 px) plus one fluid headline size; never below 12 px in charts. System font
-  first, Inter as web fallback, JetBrains Mono for bridge values. Radii in `RADIUS`, shadows in `SHADOW`.
+  `#ECFDF3`; caution `#9A3412` on `#FFF7ED` (margin trap, collateral shortfall, data fallback); breach `#991B1B` on
+  `#FEF2F2` (out of cash, buffer below zero). Never invent thresholds to colour something.
+- Commodity colours (`COMMODITY_COLORS`) are only for the few figures that name commodities by colour; reference lines dashed
+  or dotted.
+- Text sizes `FONT_SIZES` (12, 14, 17, 20, 26 px) plus one fluid headline size; never below 12 px in charts. One sans
+  family everywhere (system font, Inter as web fallback) with tabular figures. Radii in `RADIUS`, shadows in `SHADOW`.
 - Motion through `MOTION` tokens (bars 350 ms, count 400 ms, regime 250 ms, tab 200 ms, content 180 ms), all off
   under `prefers-reduced-motion: reduce`. No keyframe animations. Only elements that open something lift on hover.
 - Numbers: `fmt_number` (true minus, sign before currency, no signed zero, n/a).
@@ -506,7 +514,7 @@ Light institutional theme, set natively in `.streamlit/config.toml` and mirrored
   config=plotly_config())`; single y-axis per panel (use `make_subplots` rows, never dual axes); waterfall
   totals use `y=None`; add `add_vrect`/`add_hrect` to a subplot only after it has a trace (Plotly silently
   drops shapes on empty subplots).
-- White analytical panels are keyed containers `st.container(key="panel_<name>")`, styled through the
+- Analytical panels are keyed containers `st.container(key="panel_<name>")`, styled through the
   stable `st-key-panel_*` class.
 - Tables: `show_table(df, [Col(field, label, kind)], details=[...])`; money kinds put the unit in the header; columns
   that do not fit at 1440 px sit behind "Show details". Long text goes in wrapped HTML rows (`render_action_list`,
@@ -809,3 +817,19 @@ Owner's brief: make the workbench look and behave like a professional product. O
 Slider response at 1440 px (medians, local, range by machine load): headline 630 to 800 ms before, 160 to 365 ms after; whole
 Overview 1,180 to 1,750 ms before, 180 to 385 ms after. Pinned figures are unchanged. The decision to keep synthetic prices and relabel them, instead of rebuilding
 the sample at market levels, was the default in the brief; rebuilding would move every pinned figure.
+
+## 17. Quiet editorial redesign (2026-12-25, branch `feature/quiet-editorial`)
+
+Owner's brief: too many boxes, too much text, crowded controls, uneven charts; audience recruiters and interviewers; keep
+every feature. Presentation only: no file in `core/` and no figure changed.
+
+1. White page without cards; sidebar closed by default; quiet header buttons; one-row scenario bar with the state at its end.
+2. One name per state everywhere: Out of cash, Margin trap, Collateral shortfall, Healthy.
+3. Overview: very large number on white, two bars on one scale, buffer chart, three action rows, three daily figures.
+4. Actions are rows (action, amount, static gap, daily peak) that open for explanation and trade-off.
+5. One chart style; rows without an amount are left out of the cash bridge; the haircut sensitivity greys what does not differ.
+6. HTML report in the same style.
+
+Tests that checked old wording or old elements were updated (state names, action checks, hint text, the state line on
+Overview); `tests/ui_helpers.page_text` now also reads heading tooltips. No assertion on a figure was removed, except that
+the regime count next to the breakeven is no longer matched as display text; `tests/test_default_book.py` still pins it.

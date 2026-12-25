@@ -3,26 +3,26 @@
 [theme]
 base = "light"
 primaryColor = "#0071E3"
-backgroundColor = "#F5F5F7"
-secondaryBackgroundColor = "#FFFFFF"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F3F5"
 textColor = "#1D1D1F"
 linkColor = "#0071E3"
 borderColor = "#E5E5EA"
 dataframeBorderColor = "#E5E5EA"
-dataframeHeaderBackgroundColor = "#F5F5F7"
+dataframeHeaderBackgroundColor = "#FAFAFB"
 showWidgetBorder = true
-baseRadius = "12px"
-buttonRadius = "full"
+baseRadius = "8px"
+buttonRadius = "8px"
 baseFontSize = 14
 font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
 codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap, monospace"
-headingFontWeights = 700
+headingFontWeights = 600
 headingFontSizes = ["1.375rem", "1.125rem", "1rem", "0.9375rem", "0.875rem", "0.8125rem"]
 chartCategoricalColors = ["#9B8018", "#AA5C35", "#386A52", "#6D4A3C", "#3E2C23", "#7C8DA6", "#0071E3"]
 
 [theme.sidebar]
-backgroundColor = "#FBFBFD"
-secondaryBackgroundColor = "#F2F2F5"
+backgroundColor = "#FAFAFB"
+secondaryBackgroundColor = "#FFFFFF"
 borderColor = "#E5E5EA"
 
 [server]

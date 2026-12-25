@@ -67,12 +67,14 @@ def test_apply_edits_handles_edits_deletions_and_new_rows():
 
 
 def test_full_headline_on_overview_and_one_line_elsewhere(app):
-    assert page_text(app).count('class="verdict"') == 1 and 'class="summary-strip"' not in page_text(app)
+    assert page_text(app).count('class="verdict"') == 1
+    strip = next(m.value for m in app.markdown if 'class="summary-strip"' in m.value)
+    assert "Out of cash" in strip and "$1.79M" not in strip  # the state once, the buffer only as the headline
     for _, leaves in LEAVES.values():
         open_tab(app, leaves[0])
         assert 'class="verdict"' not in page_text(app)
         strip = next(m.value for m in app.markdown if 'class="summary-strip"' in m.value)
-        assert "$1.79M" in strip and "Critical squeeze" in strip and "Parallel +14%" in strip
+        assert "$1.79M" in strip and "Out of cash" in strip and "Parallel +14%" in strip
 
 
 def test_overview_is_three_steps_and_links_to_the_plan(app):

@@ -131,7 +131,7 @@ per pound and converted to USD per pound on load.
 | Facility limit / drawn | $140.0M / $133.0M |
 | No shock | Net buffer +$12.50M, Healthy |
 | +1% parallel shock | Margin trap: the base already exceeds the limit, so a rally adds margin calls but no availability |
-| +14% parallel shock | Net buffer −$1.79M, Critical squeeze |
+| +14% parallel shock | Net buffer −$1.79M, Out of cash |
 | Breakevens | Squeeze at +12.09%, deficiency at −12.72% |
 
 The original four-commodity book and its audited figures ($114.12M base, -$1.22M at +14%) remain pinned

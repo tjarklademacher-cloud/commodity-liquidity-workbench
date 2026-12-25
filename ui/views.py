@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import logging
 
 import pandas as pd
@@ -89,6 +90,8 @@ from ui.components import (
 from ui.theme import (
     MARGIN_TRAP_DEFINITION,
     MINUS,
+    OUT_OF_CASH_DEFINITION,
+    SHORTFALL_DEFINITION,
     bridge_label,
     fmt_millions,
     fmt_pct,
@@ -107,12 +110,17 @@ from ui.view_model import View
 
 
 def panel(key: str):
-    """White analytical surface (styled via the stable st-key-panel_* class)."""
+    """Analytical block: a rule, a heading, content (styled via the stable st-key-panel_* class)."""
     return st.container(key=f"panel_{key}", height="stretch")
 
 
+def quiet_settings(key: str, label: str):
+    """Settings of the results below them, shown as one small line of text until opened."""
+    return st.container(key=f"quiet_{key}").expander(label)
+
+
 def chart(fig, key: str, title: str = "", subtitle: str = "") -> None:
-    with panel(key):
+    with panel(key if title else f"plain_{key}"):
         if title:
             section_head(title, subtitle)
         st.plotly_chart(localize_figure(fig), width="stretch", height="stretch", theme=None, config=plotly_config(),
@@ -178,7 +186,7 @@ def headline_cards(v: View) -> None:
             "label": f"5th percentile buffer · {v.mc.horizon_days}-day",
             "value": fmt_signed_millions(v.mc.p05_net_buffer),
             "context": f"From today's prices, 95% of {v.mc.n_sims:,} paths end above this. "
-                       f"{fmt_pct(v.mc.prob_critical, 1)} end in a critical squeeze",
+                       f"{fmt_pct(v.mc.prob_critical, 1)} end out of cash",
             "status": "breach" if v.mc.p05_net_buffer < 0 else None, "status_text": "Below zero",
         }
     render_kpi_row([
@@ -188,7 +196,7 @@ def headline_cards(v: View) -> None:
             "context": f"Base {fmt_millions(v.bb.final_borrowing_base)}, limit {fmt_millions(v.terms.facility_limit)}, "
                        f"drawn {fmt_millions(v.terms.drawn_revolver)}. Availability used {fmt_pct(usage, 1)}",
             "status": "breach" if v.bb.final_borrowing_base < v.terms.drawn_revolver else None,
-            "status_text": "Deficiency",
+            "status_text": "Collateral shortfall",
         },
         {
             "label": "Margin cash need",
@@ -207,42 +215,35 @@ def headline_cards(v: View) -> None:
 
 def briefing_panel(v: View) -> None:
     with panel("briefing"):
-        section_head("Treasury briefing", "Derived from the current inputs.")
-        findings: list[tuple[str, str]] = []
-        findings.append(("neutral", "Parallel squeeze breakeven <b>"
-                         + (fmt_pct(v.be_up) if v.be_up is not None else "none to +20%")
-                         + "</b>, deficiency breakeven <b>"
-                         + (fmt_pct(v.be_down) if v.be_down is not None else f"none to {MINUS}20%") + "</b>."))
+        section_head("Treasury briefing")
+        findings = [html.escape(breakeven_sentence(v))]
         cap_point = next(
             (p for p in v.view_sweep.points if p.shock_pct > 0 and p.shocked_bb >= v.terms.facility_limit), None
         )
         if cap_point is not None:
-            findings.append(("neutral", f"Headroom <b>caps out at {fmt_shock(cap_point.shock_pct)}</b>. Above it "
-                                        "the base exceeds the facility limit, so rallies add margin calls "
-                                        "but no new availability."))
+            findings.append(f"Headroom <b>caps out at {fmt_shock(cap_point.shock_pct)}</b>. Above it "
+                            "the base exceeds the facility limit, so rallies add margin calls "
+                            "but no new availability.")
         if v.bb.capped_buyer_names:
             tier_gain = v.tiers[-1].final_borrowing_base - v.bb.final_borrowing_base
-            findings.append(("neutral", f"<b>{plural(len(v.bb.capped_buyer_names), 'buyer')} capped</b>, "
-                                        f"{fmt_millions(v.bb.concentration_cutback_dollars)} cut back. The "
-                                        f"{v.tiers[-1].cap_pct:.1%} tier would add {fmt_millions(tier_gain)}."))
-        findings.append(("breach" if v.view_grid.squeeze_share > 0 else "neutral",
-                         f"<b>{fmt_pct(v.view_grid.squeeze_share, 0)}</b> of mixed metals/softs grid scenarios "
-                         f"end in a critical squeeze. Worst: metals {fmt_shock(v.view_grid.worst_metals_shock)}, "
-                         f"softs {fmt_shock(v.view_grid.worst_softs_shock)} "
-                         f"({fmt_signed_millions(v.view_grid.worst_net_buffer)})."))
+            findings.append(f"<b>{plural(len(v.bb.capped_buyer_names), 'buyer')} capped</b>, "
+                            f"{fmt_millions(v.bb.concentration_cutback_dollars)} cut back. The "
+                            f"{v.tiers[-1].cap_pct:.1%} tier would add {fmt_millions(tier_gain)}.")
+        findings.append(f"<b>{fmt_pct(v.view_grid.squeeze_share, 0)}</b> of mixed metals/softs grid scenarios "
+                        f"run out of cash. Worst: metals {fmt_shock(v.view_grid.worst_metals_shock)}, "
+                        f"softs {fmt_shock(v.view_grid.worst_softs_shock)} "
+                        f"({fmt_signed_millions(v.view_grid.worst_net_buffer)}).")
         fix = next((a for a in v.active_plan.actions if a.feasible), None)
         if v.active_plan.shortfall > 0 and fix is not None:
-            findings.append(("caution", f"Smallest single fix for {v.active_plan.target_label.lower()}: "
-                                        f"<b>{fix.label.lower()}</b>, {fmt_millions(fix.required_usd)}. "
-                                        + ("It also covers the daily peak." if fix.covers_daily else
-                                           "It does not cover the daily peak.") + " See Funding plan."))
-        findings.append(("breach" if v.runway.prob_breach_within_horizon > 0 else "neutral",
-                         f"<b>{fmt_pct(v.runway.prob_breach_within_horizon, 1)}</b> of {v.runway.n_paths:,} "
-                         f"simulated paths run short within {v.runway.horizon_days} trading days, from today's prices."))
+            findings.append(f"Smallest single fix for {v.active_plan.target_label.lower()}: "
+                            f"<b>{fix.label.lower()}</b>, {fmt_millions(fix.required_usd)}. "
+                            + ("It also covers the daily peak." if fix.covers_daily else
+                               "It does not cover the daily peak.") + " See Funding plan.")
+        findings.append(f"<b>{fmt_pct(v.runway.prob_breach_within_horizon, 1)}</b> of {v.runway.n_paths:,} "
+                        f"simulated paths run short within {v.runway.horizon_days} trading days, from today's prices.")
         if v.replay is not None:
-            findings.append(("caution" if v.replay.deficiency_days else "neutral",
-                             f"Replay: base below drawn on <b>{v.replay.deficiency_days} of {v.replay.n_days} "
-                             f"days</b>. Worst 5-day margin call {fmt_millions(v.replay.max_5d_vm_outflow)}."))
+            findings.append(f"Replay: base below drawn on <b>{v.replay.deficiency_days} of {v.replay.n_days} "
+                        f"days</b>. Worst 5-day margin call {fmt_millions(v.replay.max_5d_vm_outflow)}.")
         render_briefing(findings)
 
 
@@ -308,29 +309,24 @@ def view_overview(v: View, change: float | None = None) -> None:
     step_head(1, "Can we pay?")
     render_headline(v, change)
 
-    step_head(2, "When does it break?", breakeven_sentence(v))
-    chart(build_buffer_profile_chart(v.view_sweep, None if v.is_custom else v.parallel_shock), "chart_profile",
-          "Net liquidity buffer across parallel price shocks",
-          MARGIN_TRAP_DEFINITION + " Collateral shortfall: the loan exceeds the borrowing base and part must be repaid."
-          + v.engine_note)
+    step_head(2, "When does it break?", breakeven_sentence(v).removesuffix(".") + v.engine_note + ".",
+              f"{MARGIN_TRAP_DEFINITION} {SHORTFALL_DEFINITION} {OUT_OF_CASH_DEFINITION}")
+    chart(build_buffer_profile_chart(v.view_sweep, None if v.is_custom else v.parallel_shock), "chart_profile")
 
     plan = v.active_plan
     static_gap, daily_gap = plan.shortfall > 0, (plan.daily_peak_usd or 0.0) > 0
     if static_gap or daily_gap:
-        step_head(3, "What fixes it?", "The three best single actions for this scenario, each checked against the "
-                                       "static gap and against the day-by-day projection.")
-        with panel("top_actions"):
-            render_action_list(plan.actions[:3], plan.daily_draw_delay_days)
-            st.button("Open the funding plan", key="goto_plan", on_click=_open_tab,
-                      args=("Plan", "tabs_plan", "Funding plan"), icon=":material/arrow_forward:")
+        step_head(3, "What fixes it?", "The three best single actions, checked against the gap if everything settles at "
+                                       "once and against the largest unfunded day" + (" (standard model)." if v.advanced else "."))
+        render_action_list(plan.actions[:3], plan.daily_draw_delay_days)
     else:
         step_head(3, "What fixes it?", "Nothing to fix: this scenario leaves no static gap and no unfunded day.")
-        st.button("Open the funding plan", key="goto_plan", on_click=_open_tab,
-                  args=("Plan", "tabs_plan", "Funding plan"), icon=":material/arrow_forward:")
+    st.button("Open the funding plan", key="goto_plan", on_click=_open_tab, type="tertiary",
+              args=("Plan", "tabs_plan", "Funding plan"), icon=":material/arrow_forward:", icon_position="right")
 
     _day_by_day(v)
-    st.button("Open daily cash", key="goto_treasury", on_click=_open_tab,
-              args=("Treasury", "tabs_treasury", "Daily cash"), icon=":material/arrow_forward:")
+    st.button("Open daily cash", key="goto_treasury", on_click=_open_tab, type="tertiary",
+              args=("Treasury", "tabs_treasury", "Daily cash"), icon=":material/arrow_forward:", icon_position="right")
 
 
 @st.fragment
@@ -369,7 +365,7 @@ def view_case_study(v: View) -> None:
 
 def view_inventory(v: View) -> None:
     section_head("Physical inventory and hedge book",
-                 "Edit physical and hedged quantities. Calculated columns and every other view update on edit.")
+                 "Edit physical and hedged quantities; every other figure follows.")
     inventory_editor(st.session_state["inventory_df"], v.market.snapshot, st.session_state.editor_nonce,
                      price_sources=v.market.ticker_sources,
                      default_source=SOURCE_SAMPLE if is_synthetic(v.market) else "Uploaded file")
@@ -380,8 +376,8 @@ def view_inventory(v: View) -> None:
     with col_vol:
         chart(build_volatility_history_chart(v.market.vol_df, COMMODITY_SPECS), "chart_vol",
               "30-day realized volatility",
-              "Annualized. Dotted: haircut reference volatility ("
-              + ", ".join(f"{s.name} {s.ref_vol:.0%}" for s in COMMODITY_SPECS.values()) + ").")
+              "Annualized, with the haircut reference volatility as a dotted line. Reference: "
+              + ", ".join(f"{s.name} {s.ref_vol:.0%}" for s in COMMODITY_SPECS.values()) + ".")
     haircut_methodology_expander()
 
 
@@ -392,8 +388,7 @@ def view_receivables(v: View) -> None:
     col_chart, col_side = st.columns([1.75, 1], gap="medium")
     with col_chart:
         chart(build_receivables_concentration_chart(v.bb), "chart_ar", "Concentration by buyer",
-              "Eligible receivables before and after the single-buyer cap. Amber bars are capped; "
-              "the dashed line is the cap.")
+              "Eligible receivables before and after the single-buyer cap; amber bars are capped.")
     with col_side:
         with panel("tiers"):
             section_head("Cap tier sensitivity",
@@ -411,16 +406,12 @@ def view_receivables(v: View) -> None:
 
 def view_stress_sweep(v: View) -> None:
     headline_cards(v)
-    with st.expander("Exchange margin assumptions" + ("" if v.advanced else " (detailed model)")):
-        st.caption("Per-commodity initial margin, contract rounding, margin stress and the margin line." + _in_use(v))
-        render_margin_settings(st.session_state.editor_nonce)
     chart(build_stress_sweep_chart(v.view_sweep, v.parallel_shock, v.is_custom), "chart_sweep",
-          "Margin-trap stress sweep",
-          f"41 parallel shocks from {MINUS}20% to +20%. Squeeze breakeven "
-          f"{fmt_pct(v.be_up) if v.be_up is not None else 'none in range'}, deficiency breakeven "
-          f"{fmt_pct(v.be_down) if v.be_down is not None else 'none in range'}. Regime counts: "
-          + ", ".join(f"{regime_label(k)} {v}" for k, v in v.view_sweep.regime_counts.items()) + "."
-          + v.engine_note)
+          "Stress sweep",
+          f"Out of cash above {fmt_shock(v.be_up, 2) if v.be_up is not None else 'no shock in range'}, collateral "
+          f"shortfall below {fmt_shock(v.be_down, 2) if v.be_down is not None else 'no shock in range'}{v.engine_note}. "
+          f"41 parallel shocks from {MINUS}20% to +20%, by state: "
+          + ", ".join(f"{regime_label(k)} {v}" for k, v in v.view_sweep.regime_counts.items()) + ".")
     if v.advanced:
         with panel("margin_dashboard"):
             section_head("Margin dashboard, active scenario (detailed model)",
@@ -442,7 +433,7 @@ def view_stress_sweep(v: View) -> None:
                     ("Margin line draw", fmt_millions(v.adv.margin_line_draw), False),
                     ("Variation margin paid", fmt_millions(v.adv.vm_payable), False),
                     ("Additional initial margin", fmt_millions(v.adv.im_additional), False),
-                    ("BB deficiency cure", fmt_millions(v.adv.bb_deficiency_cure), False),
+                    ("Deficiency cure", fmt_millions(v.adv.bb_deficiency_cure), False),
                     *([("Interest and carry", fmt_millions(v.adv.funding_carry_outflow), False)]
                       if v.adv.funding_carry_outflow > 0 else []),
                     ("Liquid resources", fmt_millions(v.adv.total_liquid_resources), False),
@@ -478,13 +469,16 @@ def view_stress_sweep(v: View) -> None:
                         ("Variation margin call", fmt_millions(v.stress.vm_outflow), False),
                         ("Variation margin inflow", fmt_millions(v.stress.vm_inflow), False),
                         ("Initial margin step-up", fmt_millions(v.stress.im_addon_outflow), False),
-                        ("BB deficiency cure", fmt_millions(v.stress.bb_deficiency_cure), False),
+                        ("Deficiency cure", fmt_millions(v.stress.bb_deficiency_cure), False),
                         ("Liquid resources", fmt_millions(v.stress.total_liquid_resources), False),
                         ("Cash outflows", fmt_millions(v.stress.total_cash_outflows), False),
                         ("Net liquidity buffer", f"<b>{fmt_signed_millions(v.stress.net_liquidity_buffer)}</b>", False),
                     ]
                 )
     briefing_panel(v)
+    with st.expander("Exchange margin assumptions" + ("" if v.advanced else " (detailed model)")):
+        st.caption("Per-commodity initial margin, contract rounding, margin stress and the margin line." + _in_use(v))
+        render_margin_settings(st.session_state.editor_nonce)
     with st.expander("Full 41-point sweep table"):
         sweep_df = v.view_sweep.to_dataframe()
         show_table(sweep_df.assign(regime=[regime_label(r) for r in sweep_df["regime"]]), [
@@ -504,23 +498,18 @@ def view_stress_sweep(v: View) -> None:
 
 
 def view_hedging(v: View) -> None:
-    with st.expander("Physical basis assumptions" + ("" if v.advanced else " (detailed model)")):
-        render_basis_settings(st.session_state.editor_nonce)
-        if not v.advanced:
-            st.caption(_in_use(v).strip())
     scope_names = {ALL_COMMODITIES: "All commodities together",
                    **{t: COMMODITY_SPECS[t].name for t in REQUIRED_TICKERS}}
-    col_sel, col_note = st.columns([1, 2.4], gap="medium")
+    col_sel, _ = st.columns([1, 2.4], gap="medium")
     with col_sel:
         scope = st.selectbox("Commodity to re-hedge", list(scope_names), key="hedge_scope",
                              format_func=lambda k: scope_names[k])
-    with col_note:
-        provenance_note("Sweeps the futures hedge from 0% to 100% of physical quantity"
-                        + (" for every commodity at once." if scope == ALL_COMMODITIES
-                           else f" for {scope_names[scope].lower()}; other commodities keep today's hedges.")
-                        + " Each ratio is run through the same 41 parallel shocks as the stress sweep."
-                        + (" Detailed model: whole contracts, so each ratio rounds to a contract count."
-                           if v.advanced else ""))
+    provenance_note("Sweeps the futures hedge from 0% to 100% of physical quantity"
+                    + (" for every commodity at once." if scope == ALL_COMMODITIES
+                       else f" for {scope_names[scope].lower()}; other commodities keep today's hedges.")
+                    + " Each ratio is run through the same 41 parallel shocks as the stress sweep."
+                    + (" Detailed model: whole contracts, so each ratio rounds to a contract count."
+                       if v.advanced else ""))
     frontier = (cached_advanced_frontier(*v.inputs, *v.adv_args, scope) if v.advanced
                 else cached_hedge_frontier(*v.inputs, scope))
     nlbs = [p.net_liquidity_buffer for p in v.view_sweep.points]
@@ -589,23 +578,21 @@ def view_hedging(v: View) -> None:
                            "loss is paid at once while the offsetting physical gain waits for the sale.")
 
     render_mo_frontier(v.inputs, v.margin_settings, v.market.prices_df, scope)
+    with st.expander("Physical basis assumptions" + ("" if v.advanced else " (detailed model)")):
+        render_basis_settings(st.session_state.editor_nonce)
+        if not v.advanced:
+            st.caption(_in_use(v).strip())
 
 
 def view_funding_plan(v: View) -> None:
-    with st.expander("Daily cash-flow ledger settings" + ("" if v.advanced else " (detailed model)")):
-        render_cashflow_settings(v.receivables)
-        if not v.advanced:
-            st.caption(_in_use(v).strip())
-    st.radio("Plan against", ["active", "worst"], key="cfp_target", horizontal=True,
+    st.radio("Plan against", ["active", "worst"], key="cfp_target", horizontal=True, label_visibility="collapsed",
              format_func=lambda k: {"active": "Active scenario",
                                     "worst": "Worst parallel shock in the sweep"}[k])
-    provenance_note("Two checks per action. The static gap: does this size bring the net liquidity buffer of the "
-                    "scenario back to zero? The daily peak: replayed day by day, is any day still unfunded?")
     both_size, both_context = smallest_covering_both(v.plan)
     render_kpi_row(
         [
             {"label": "Net buffer in this scenario", "value": fmt_signed_millions(v.plan.target_net_buffer),
-             "context": v.plan.target_label,
+             "context": v.plan.target_label + (", standard model" if v.advanced else ""),
              "status": "breach" if v.plan.target_net_buffer < 0 else None, "status_text": "Shortfall"},
             {"label": "Static gap to close", "value": fmt_millions(v.plan.shortfall),
              "context": "Everything settles at once"},
@@ -619,13 +606,15 @@ def view_funding_plan(v: View) -> None:
     )
     with panel("cfp_actions"):
         section_head("Remedial actions, ranked",
-                     "Actions that pass both checks first. The amount on the right closes the static gap.")
+                     "Actions that pass both checks come first; the amount closes the static gap. The static gap: does "
+                     "this size bring the net liquidity buffer of the scenario back to zero? The daily peak: replayed "
+                     "day by day, is any day still unfunded?")
         render_action_list(v.plan.actions, v.plan.daily_draw_delay_days)
     col_trig, col_rev = st.columns(2, gap="medium")
     with col_trig:
         with panel("cfp_triggers"):
-            section_head("Early-warning triggers", "Parallel moves at which the regime changes, from the sweep.")
-            render_trigger_list(v.plan.triggers, regime_label, regime_status)
+            section_head("Early-warning triggers", "Parallel moves at which the state changes" + (" (standard model)." if v.advanced else "."))
+            render_trigger_list(v.plan.triggers, regime_label)
     with col_rev:
         with panel("cfp_reverse"):
             section_head("Reverse stress: one commodity at a time",
@@ -654,10 +643,14 @@ def view_funding_plan(v: View) -> None:
     else:
         provenance_note("Choose the Detailed model in Settings for the daily cash-flow ledger: funding "
                         "delays, interest, collections and the first unfunded day.")
+    with st.expander("Daily cash-flow ledger settings" + ("" if v.advanced else " (detailed model)")):
+        render_cashflow_settings(v.receivables)
+        if not v.advanced:
+            st.caption(_in_use(v).strip())
 
 
 def view_monte_carlo(v: View) -> None:
-    with st.expander("Calibration and simulation settings" + ("" if v.advanced else " (detailed model)")):
+    with quiet_settings("mc", "Calibration and simulation settings" + ("" if v.advanced else " (detailed model)")):
         render_simulation_settings()
         st.caption("Calibration window and method drive the cash-flow simulation and the provenance panel. The "
                    "percentile buffers below always use the full loaded history." + _in_use(v))
@@ -678,18 +671,18 @@ def _monte_carlo_results(v: View) -> None:
              "status": "breach" if v.mc.p01_net_buffer < 0 else None, "status_text": "Below zero"},
             {"label": "Expected shortfall 95%", "value": fmt_signed_millions(v.mc.es95_net_buffer),
              "context": "Mean buffer of the worst 5% of paths"},
-            {"label": f"In a critical squeeze after {v.mc.horizon_days} days, from today's prices",
+            {"label": f"Out of cash after {v.mc.horizon_days} days, from today's prices",
              "value": fmt_pct(v.mc.prob_critical, 2),
              "context": f"{v.mc.regime_counts['CRITICAL_SQUEEZE']:,} of {v.mc.n_sims:,} paths end with a buffer below "
                         "zero"},
             {"label": f"In a margin trap after {v.mc.horizon_days} days, from today's prices",
              "value": fmt_pct(v.mc.prob_margin_trap, 1),
-             "context": f"A further {fmt_pct(v.mc.prob_deficiency, 1)} of paths end in a borrowing base deficiency"},
+             "context": f"A further {fmt_pct(v.mc.prob_deficiency, 1)} of paths end in a collateral shortfall"},
         ]
     )
     chart(build_mc_distribution_chart(v.mc), "chart_mc", "Simulated net liquidity buffer",
           f"{v.mc.n_sims:,} correlated lognormal paths over {v.mc.horizon_days} trading days, seed {v.mc.seed}. "
-          "Red: paths at or below the 5th percentile.")
+          "Red: the paths at or below the 5th percentile.")
     lar_lo, lar_hi = percentile_interval(v.mc.net_buffer_samples, 0.05)
     provenance_note(f"Sampling interval for the 5th percentile buffer (95% confidence, order statistics over {v.mc.n_sims:,} paths): "
                     f"{fmt_signed_millions(lar_lo)} to {fmt_signed_millions(lar_hi)}. More paths narrow the "
@@ -796,12 +789,11 @@ def view_borrowing_base(v: View) -> None:
     col_main, col_side = st.columns([1.8, 1], gap="medium")
     with col_main:
         chart(build_borrowing_base_waterfall(v.bb), "chart_waterfall", "Borrowing base bridge",
-              "From gross collateral to the certified base. Dashed: facility limit. Dotted: drawn balance.")
+              "From gross collateral to the certified base.")
     with col_side:
         with panel("covenant"):
             section_head("Covenant position")
             covenant_audit_rows(v.bb)
-            st.write("")
             certificate_download_buttons(v.bb, v.stress, v.market)
     col_mix, col_recon = st.columns([1, 1.35], gap="medium")
     with col_mix:
@@ -828,7 +820,7 @@ def view_heatmap(v: View) -> None:
     squeeze_count = sum(1 for row in v.view_grid.regime for r in row if r == "CRITICAL_SQUEEZE")
     render_kpi_row(
         [
-            {"label": "Grid scenarios in critical squeeze", "value": fmt_pct(v.view_grid.squeeze_share, 1),
+            {"label": "Grid scenarios out of cash", "value": fmt_pct(v.view_grid.squeeze_share, 1),
              "context": f"{squeeze_count} of {len(v.view_grid.metals_axis) ** 2} combinations"},
             {"label": "Worst grid scenario", "value": fmt_signed_millions(v.view_grid.worst_net_buffer),
              "context": f"Metals {fmt_shock(v.view_grid.worst_metals_shock, 1)}, softs {fmt_shock(v.view_grid.worst_softs_shock, 1)}"},
@@ -840,8 +832,9 @@ def view_heatmap(v: View) -> None:
     )
     chart(build_shock_heatmap(v.view_grid, v.active_point), "chart_heatmap",
           "Net liquidity buffer by mixed shock",
-          "Gold and copper move together (vertical); lumber, cocoa, coffee and sugar together (horizontal), "
-          "2.5% steps. Black line: buffer of $0. Darker cells are worse." + v.engine_note)
+          f"Metals and softs shocked independently; red cells are below zero{v.engine_note}. Gold and copper move "
+          "together (vertical); lumber, cocoa, coffee and sugar together (horizontal), "
+          "2.5% steps. The black line is a buffer of $0.")
 
 
 def view_replays(v: View) -> None:
@@ -873,9 +866,9 @@ def view_replays(v: View) -> None:
             render_kpi_row(
                 [
                     {"label": "Worst net buffer", "value": fmt_signed_millions(crisis.worst_net_buffer),
-                     "context": f"on {crisis.worst_date}",
+                     "context": f"On {crisis.worst_date}",
                      "status": regime_status(crisis.worst_regime), "status_text": regime_label(crisis.worst_regime)},
-                    {"label": "Days in critical squeeze", "value": f"{crisis.critical_days} / {len(crisis.frame)}",
+                    {"label": "Days out of cash", "value": f"{crisis.critical_days} / {len(crisis.frame)}",
                      "context": "Trading days with a buffer below zero"},
                     {"label": "Peak variation margin call", "value": fmt_millions(crisis.peak_vm_outflow),
                      "context": f"cumulative, on {crisis.peak_vm_date}"},
@@ -885,8 +878,7 @@ def view_replays(v: View) -> None:
             )
             chart(build_crisis_replay_chart(crisis, COMMODITY_SPECS, v.terms), "chart_crisis",
                   f"Today's book through the {episode.name.split(' (')[0].lower()}",
-                  "Top: observed prices. Below: modelled with today's quantities, receivables, drawn balance "
-                  "and facility terms. Dashed: facility limit. Dotted: drawn balance.")
+                  "Observed prices on top; below, today's quantities, receivables, drawn balance and facility terms.")
     if replay_choice == "loaded":
         if v.market.source_label.startswith("Live"):
             source_note = "Prices: Yahoo Finance front-month futures (observed)."
@@ -901,15 +893,15 @@ def view_replays(v: View) -> None:
         else:
             render_kpi_row(
                 [
-                    {"label": "BB deficiency days", "value": f"{v.replay.deficiency_days} / {v.replay.n_days}",
+                    {"label": "Collateral shortfall days", "value": f"{v.replay.deficiency_days} / {v.replay.n_days}",
                      "context": "Base below drawn balance, over the synthetic series" if is_synthetic(v.market) else
                             f"Base below drawn balance, {v.replay.start_date} to {v.replay.end_date}"},
                     {"label": "Minimum headroom", "value": fmt_millions(v.replay.min_headroom),
-                     "context": f"on {v.replay.min_headroom_date}"},
+                     "context": f"On {v.replay.min_headroom_date}"},
                     {"label": "Worst 5-day margin call", "value": fmt_millions(v.replay.max_5d_vm_outflow),
-                     "context": f"window ending {v.replay.max_5d_vm_outflow_date}"},
+                     "context": f"Window ending {v.replay.max_5d_vm_outflow_date}"},
                     {"label": "Lowest stressed buffer", "value": fmt_signed_millions(v.replay.min_stressed_buffer),
-                     "context": f"on {v.replay.min_stressed_buffer_date}",
+                     "context": f"On {v.replay.min_stressed_buffer_date}",
                      "status": "breach" if v.replay.min_stressed_buffer < 0 else None, "status_text": "Below zero"},
                 ]
             )

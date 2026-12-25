@@ -197,11 +197,11 @@ def test_config_restore_rejects_unsupported_cap_tier(monkeypatch):
 
 
 def test_intro_card_shows_once_and_dismisses(app):
-    assert "Start here" in _text(app)
+    assert "Can a fully hedged merchant" in _text(app)
     app.button(key="intro_dismiss_btn").click().run()
     assert not app.exception
     assert app.session_state["intro_dismissed"] is True
-    assert "Start here" not in _text(app)
+    assert "Can a fully hedged merchant" not in _text(app)
     assert "−$1.79M" in _text(app)
 
 
@@ -237,14 +237,14 @@ def test_damaged_shared_link_changes_nothing():
 
 def test_sweep_heatmap_and_briefing_follow_model_mode(app):
     legacy_text = text_of_all_tabs(app)
-    assert "Squeeze breakeven 12.09%" in legacy_text and "Critical squeeze 8." in legacy_text
-    assert "Detailed model." not in legacy_text
+    assert "Out of cash above +12.09%" in legacy_text
+    assert "(detailed model)." not in legacy_text
     app.session_state["model_mode"] = "advanced"
     app.run()
     assert not app.exception
     text = text_of_all_tabs(app)
-    assert "Squeeze breakeven 11.21%" in text and "Critical squeeze 9." in text
-    assert "Detailed model." in text
+    assert "Out of cash above +11.21%" in text
+    assert "(detailed model)." in text
     assert "as in the 41-point sweep above" in text
 
 
