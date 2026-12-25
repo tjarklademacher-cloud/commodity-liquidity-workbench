@@ -32,7 +32,8 @@ def build_report(view: View) -> str:
 
 
 def main() -> None:
-    st.set_page_config(page_title="Commodity Liquidity Workbench", layout="wide", initial_sidebar_state="collapsed")
+    st.set_page_config(page_title="Commodity Liquidity Workbench", page_icon=":material/water_drop:",
+                       layout="wide", initial_sidebar_state="collapsed")
     inject_custom_css()
     init_session_state()
     ss = st.session_state

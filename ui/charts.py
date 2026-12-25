@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 import pandas as pd
+import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
@@ -267,8 +268,10 @@ def build_receivables_concentration_chart(bb_result: BorrowingBaseResult) -> go.
         go.Bar(
             y=buyers, x=[_m(r.final_eligible) for r in items], name="After cap", orientation="h",
             marker=dict(color=[CAUTION if r.is_capped else ACCENT for r in items]), showlegend=False,
-            text=[_mtext(r.final_eligible) if r.final_eligible > 0 else "" for r in items],
-            textposition="outside", textangle=0, cliponaxis=False,
+            # A capped bar ends on the cap line; the extra space keeps the line out of its figure.
+            text=[("\u00a0\u00a0" if r.is_capped else "") + _mtext(r.final_eligible) if r.final_eligible > 0 else ""
+                  for r in items],
+            textposition="outside", textangle=0, cliponaxis=False, constraintext="none",
             textfont=dict(color=COLORS["text"], size=FONT_SIZES["small"], family=FONT_SANS),
             hovertemplate="%{y}<br>After cap: %{x:$,.2f}M<extra></extra>",
         )
@@ -581,7 +584,7 @@ def build_mc_distribution_chart(mc: MonteCarloResult) -> go.Figure:
     fig.add_trace(go.Histogram(x=tail, xbins=bins, name="Worst 5% of paths", marker=dict(color=BREACH),
                                opacity=0.85, hovertemplate="%{x:$.2f}M: %{y} paths<extra></extra>"))
     markers = [
-        # Each label gets its own row, so labels of lines that sit close together never overlap.
+        # Each label gets its own row above the tallest bar, so labels never cover each other or a bar.
         (mc.p01_net_buffer / money_divisor(), f"1st percentile: {_mtext(mc.p01_net_buffer)}", BREACH, "dash", 1.0, "right"),
         (p05, f"5th percentile: {_mtext(mc.p05_net_buffer)}", BREACH, "dash", 0.92, "left"),
         (mc.mean_net_buffer / money_divisor(), f"Mean: {_mtext(mc.mean_net_buffer)}", COLORS["muted"], "dot", 0.84,
@@ -592,11 +595,13 @@ def build_mc_distribution_chart(mc: MonteCarloResult) -> go.Figure:
         fig.add_vline(x=xv, line=dict(color=color, dash=dash, width=1.2))
         fig.add_annotation(x=xv, y=ypos, xref="x", yref="paper", text=label, showarrow=False,
                            xanchor="left" if side == "left" else "right", xshift=4 if side == "left" else -4,
-                           yanchor="top", font=dict(size=FONT_SIZES["small"], color=BREACH_TEXT if color == BREACH else color), bgcolor="rgba(255, 255, 255, 0.85)")
-    apply_institutional_layout(fig, height=400, yaxis_title="Number of paths",
+                           yanchor="top", font=dict(size=FONT_SIZES["small"], color=BREACH_TEXT if color == BREACH else color))
+    apply_institutional_layout(fig, height=420, yaxis_title="Number of paths",
                                xaxis_title=f"Net liquidity buffer after {mc.horizon_days} trading days (USD M)")
     fig.update_layout(barmode="overlay", hovermode="closest", margin=dict(t=36))
-    fig.update_xaxes(tickformat=MONEY_TICKS, ticksuffix="M", range=[lo - size * 2, hi + size * 2])
+    fig.update_xaxes(tickformat=MONEY_TICKS, range=[lo - size * 2, hi + size * 2])
+    tallest = int(np.histogram(vals, bins=np.arange(bins["start"], bins["end"] + size, size))[0].max())
+    fig.update_yaxes(range=[0, tallest * 1.4])
     return fig
 
 

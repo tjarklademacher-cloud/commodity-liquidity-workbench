@@ -3,7 +3,7 @@
 Complete hand-over context for the **Commodity Liquidity Workbench**. Read this first in a new conversation.
 `CLAUDE.md` is the short rule sheet; `README.md` is the public-facing brief; this file is the full picture.
 
-Last updated: 2026-12-25, on branch `feature/quiet-editorial` after the quiet editorial redesign (section 17, 364 tests
+Last updated: 2026-12-25, on branch `feature/quiet-editorial` after the quiet editorial redesign (section 17, 365 tests
 passing). The November model upgrade is described in section 15, `docs/METHODOLOGY.md` and
 `docs/IMPLEMENTATION_STATUS.md`.
 
@@ -44,7 +44,7 @@ From the repository root:
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python 3.11+ required
 .venv/bin/python -m streamlit run app.py          # opens on http://localhost:8501
-.venv/bin/python -m pytest                        # 364 tests, about 60 s
+.venv/bin/python -m pytest                        # 365 tests, about 60 s
 .venv/bin/python -m core.data_feed --generate-sample   # regenerate data/sample_prices.csv (deterministic)
 ```
 
@@ -122,7 +122,7 @@ docs/                    dashboard.png, METHODOLOGY.md (new models), IMPLEMENTAT
 .github/workflows/ci.yml static checks, financial benchmarks, full suite with coverage, server health check
 requirements-dev.txt     ruff and pytest-cov for CI
 data/sample_prices.csv   260 business days ending 2026-11-20, six tickers, generated with seed 42
-tests/                   364 tests (see section 10)
+tests/                   365 tests (see section 10)
 .streamlit/config.toml   native light theme (mirrors ui/theme.py), headless server, error detail level
 requirements.txt         bounded to tested major versions
 README.md                public brief; CLAUDE.md short rules; PROJECT_CONTEXT.md this file
@@ -549,7 +549,7 @@ the house is illustrative.
 
 ## 10. Testing
 
-Run `.venv/bin/python -m pytest`. 364 tests, no warnings (counts below are for the files listed; the architecture
+Run `.venv/bin/python -m pytest`. 365 tests, no warnings (counts below are for the files listed; the architecture
 test is parametrized over every `core/*.py`):
 
 | File | Tests | Guards |

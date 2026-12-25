@@ -484,8 +484,8 @@ def render_margin_audit(adv: AdvancedScenarioResult, margin: MarginSettings) -> 
                         for t, p in margin.profiles.items()])
     st.caption("Margin assumption sources")
     show_table(src, [Col(c, c) for c in src.columns])
-    st.caption("VM = signed contracts x contract multiplier x futures price change (shorts gain when prices fall). "
-               "IM = contracts x IM per contract x multiplier + fixed add-on. Posted IM is held at the exchange and "
+    st.caption("VM = signed contracts × contract multiplier × futures price change (shorts gain when prices fall). "
+               "IM = contracts × IM per contract × multiplier + fixed add-on. Posted IM is held at the exchange and "
                "is not counted as liquidity; only the change in requirement moves cash.")
 
 

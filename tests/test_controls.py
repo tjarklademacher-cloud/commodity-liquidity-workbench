@@ -207,3 +207,11 @@ def test_closed_popover_never_changes_the_shocks():
             slider = at.slider(key=f"shock_{t}")
             assert slider.value == 14 and slider.proto.set_value and list(slider.proto.value) == [14]
         assert at.checkbox(key="override_enabled").proto.set_value
+
+
+def test_what_fixes_it_names_the_action_that_covers_every_day(app):
+    text = page_text(app)
+    assert "Closing the gap takes $1.79M if everything settles at once." in text
+    assert "The smallest single action that also covers every day is $9.61M: raise cash" in text
+    app.slider(key="parallel_shock").set_value(0).run()
+    assert "Nothing to fix" in page_text(app)

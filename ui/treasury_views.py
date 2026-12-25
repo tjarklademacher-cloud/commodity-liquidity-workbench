@@ -244,8 +244,8 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
             Col("change_vs_static", "Change vs. static", "signed"), Col("peak_funding", "Peak funding need", "money"),
             Col("first_breach", "First day short"), Col("breach_days", "Days short", "int")],
             details=[Col("peak_avg_haircut", "Peak average haircut", "share")], key="tr_haircuts")
-        provenance_note("Static: haircut frozen at today's volatility. Dynamic: haircut = base + slope x (path EWMA "
-                        "volatility - reference), clipped to each commodity's floor and cap. Tightening adds haircut "
+        provenance_note("Static: haircut frozen at today's volatility. Dynamic: haircut = base + slope × (path EWMA "
+                        "volatility − reference), clipped to each commodity's floor and cap. Tightening adds haircut "
                         "points over the ramp. Contractual limit caps the increase per redetermination. When the "
                         "borrowing base already exceeds the commitment, haircut changes do not move availability. "
                         + "; ".join(HAIRCUT_VARIANTS))
@@ -439,7 +439,7 @@ def render_credit_tab(inputs, positions, receivables, snapshot, terms, margin, p
         {"label": "Largest counterparty", "value": fmt_pct(top["share"], 1) if top is not None else "n/a",
          "context": top["counterparty"] if top is not None else ""},
         {"label": "Expected credit loss, one year", "value": fmt_millions(table["ecl"].sum()),
-         "context": "PD x LGD x uninsured exposure (illustrative PDs)"},
+         "context": "PD × LGD × uninsured exposure (illustrative PDs)"},
         *([{"label": "Insured exposure", "value": fmt_millions(table["insured"].sum()),
             "context": "Claims paid after the claim delay, not at default"}] if table["insured"].sum() > 0 else []),
     ])
@@ -548,7 +548,8 @@ def render_case_study_tab() -> None:
     with c3:
         st.slider("Hedge ratio of stored gas", 0.0, 1.0, step=0.1, key="cs_hedge")
     if not ss.get("cs_loaded"):
-        st.button("Load observed 2022 TTF prices and run the case study", key="cs_load_btn", on_click=_load_case)
+        st.button("Load observed 2022 TTF prices and run the case study", key="cs_load_btn", on_click=_load_case,
+                  type="primary")
         provenance_note("Prices are fetched from Yahoo Finance on request and cached for a day.")
         return
     try:

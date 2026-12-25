@@ -382,32 +382,37 @@ funding and facility headroom to hold, and when to act. Lenders and credit commi
 **Overview.** Three questions: can we pay in this scenario, at which price move does the book break, and what
 fixes it. A last block repeats the scenario day by day.
 
-**Borrowing base, Inventory, Receivables.** The lender view and the eligible collateral mix: volatility- and hedge-adjusted
-haircuts, receivable aging and advance rates, and a single-buyer cap solved as a fixed point. CSV and
-JSON certificate export.
+**Collateral**
 
-**Stress sweep.** Parallel shocks from −20% to +20%: where margin calls exhaust liquidity and where
-the base falls below the drawn balance, with a briefing on where the risk sits.
+- **Borrowing base:** from gross collateral to the certified base, with CSV and JSON certificate export.
+- **Inventory:** the hedged stock and its volatility- and hedge-adjusted haircuts.
+- **Receivables:** aging, advance rates and a single-buyer cap solved as a fixed point.
 
-**Comparison.** Baseline, active scenario and a saved alternative side by side, and which input moves the
-buffer most.
+**Stress**
 
-**Scenario heatmap.** Metals and softs shocked independently on a 17 x 17 grid.
+- **Stress sweep:** parallel shocks from −20% to +20%, where margin calls exhaust liquidity and where the base
+  falls below the drawn balance.
+- **Scenario heatmap:** metals and softs shocked independently on a 17 × 17 grid.
+- **Comparison:** baseline, active scenario and a saved alternative side by side, and which input moves the
+  buffer most.
+- **Monte Carlo:** correlated price paths over 1 to 20 trading days, starting from today's prices. The percentile
+  buffers are levels: how much is left in a bad week. The liquidity runway records when each path first runs short.
+- **Replays:** today's book run through the loaded price history, or through observed futures prices from the
+  Covid-19 crash, the 2021 Brazil frost, the 2022 Russia-Ukraine shock and the 2024 cocoa squeeze.
+- **Case study 2022:** observed Dutch gas prices from the 2022 crisis run through a hypothetical hedged gas merchant.
 
-**Monte Carlo.** Correlated price paths over 1 to 20 trading days, starting from today's prices. The
-5th and 1st percentile buffer are levels: how much is left in a bad week. Liquidity-at-Risk is used only in
-Daily cash, for how far liquidity falls. The liquidity runway follows daily paths for 20 trading days and records when each one first runs short.
+**Treasury**
 
-**Hedging.** Sweeps the hedge ratio from 0% to 100% and shows the trade-off between margin calls in a
-rally and unprotected inventory value in a fall.
+- **Daily cash:** the active scenario day by day, with margin, collections, revolver draws and repayments.
+  Liquidity-at-Risk, used only here, measures how far liquidity falls.
+- **Credit:** exposure and expected credit loss by buyer, and what delays, downgrades and defaults do to cash.
 
-**Funding plan.** A contingency funding plan: the moves that break the book (reverse stress test),
-early-warning triggers, and the size of each remedial action (cash, margin financing line, revolver
-accordion, hedge reduction) that restores a zero buffer.
+**Plan**
 
-**Replays.** Today's book run through the loaded price history, or through observed futures prices
-from real episodes: the Covid-19 crash, the 2021 Brazil frost, the 2022 Russia-Ukraine shock and the
-2024 cocoa squeeze.
+- **Funding plan:** the moves that break the book (reverse stress test), early-warning triggers, and the size of
+  each remedial action that restores a zero buffer.
+- **Hedging:** hedge ratios from 0% to 100%, and the trade-off between margin calls in a rally and unprotected
+  inventory value in a fall.
 
 *Assumptions:* quantities, receivables and the drawn balance are held fixed; haircuts use the current
 30-day realized volatility; margin is settled in cash on the shock day.
@@ -738,7 +743,7 @@ def solver_audit_rows(bb_result: BorrowingBaseResult) -> None:
     ok = bb_result.solver_residual < 0.01
     render_audit_rows(
         [
-            ("Equation", "BB = BB<sub>inv</sub> + &Sigma; min(AR<sub>j</sub>, cap x BB)", True),
+            ("Equation", "BB = BB<sub>inv</sub> + &Sigma; min(AR<sub>j</sub>, cap &times; BB)", True),
             ("Method", method, True),
             ("Iterations", str(bb_result.solver_iterations), False),
             ("Residual", f"${bb_result.solver_residual:,.6f} "

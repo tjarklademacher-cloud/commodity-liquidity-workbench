@@ -19,6 +19,7 @@ from ui.theme import (
     COLORS,
     FONT_SIZES,
     MARK,
+    MONEY_TICKS,
     SLATE,
     apply_institutional_layout,
     fmt_number,
@@ -63,6 +64,7 @@ def build_treasury_path_chart(ledger: pd.DataFrame, min_cash: float, divisor: fl
     apply_institutional_layout(fig, height=520)
     fig.update_yaxes(title_text=f"Liquidity ({unit})", row=1, col=1)
     fig.update_yaxes(title_text=f"Facility ({unit})", row=2, col=1)
+    fig.update_yaxes(tickformat=MONEY_TICKS)
     return fig
 
 
@@ -89,10 +91,10 @@ def build_cash_flow_waterfall(ledger: pd.DataFrame, divisor: float | None = None
     vals = [float(_usd([ledger["cash"].iloc[0]], divisor)[0]), *[float(_usd([p[1]], divisor)[0]) for p in parts], None]
     measure = ["absolute", *["relative"] * len(parts), "total"]
     closing = float(_usd([ledger["cash"].iloc[-1]], divisor)[0])
-    text = [fmt_number(v if v is not None else closing, signed=m == "relative")
+    text = [fmt_number(v if v is not None else closing, signed=m == "relative", prefix="$")
             for v, m in zip(vals, measure)]
     fig = horizontal_bridge(labels, measure, vals, text, colors=(COLORS["accent_hover"], SLATE[0], COLORS["accent"]),
-                            hover_text=[f"{t} {unit}" for t in text], name="Cash flow", axis_format=None,
+                            hover_text=[f"{t} {unit}" for t in text], name="Cash flow",
                             xaxis_title=unit)
     running, points = 0.0, []
     for v, m in zip(vals, measure):
@@ -141,17 +143,17 @@ def build_sensitivity_bars(df: pd.DataFrame) -> go.Figure:
     names = df["assumption"].tolist()
     y = [wrap_label(v, 24) for v in names]
     x = _usd(df["min_liquidity"]).tolist()
-    fig = go.Figure(go.Bar(x=x, y=y, orientation="h", marker_color=[SLATE[1] if abs(v - x[0]) < 0.005 else BREACH if v < 0 else COLORS["accent"]
-                                         for v in x],
+    colors = [SLATE[1] if abs(v - x[0]) < 0.005 else BREACH if v < 0 else COLORS["accent"] for v in x]
+    fig = go.Figure(go.Bar(x=x, y=y, orientation="h", marker_color=colors,
                            customdata=names, hovertemplate="%{customdata}: %{x:,.2f} USD M<extra></extra>"))
     for label, v in zip(y, x):
         fig.add_annotation(x=1.0, xref="paper", y=label, yref="y", xanchor="right", xshift=VALUE_COLUMN_PX - 20,
-                           showarrow=False, text=fmt_number(v),
+                           showarrow=False, text=fmt_number(v, prefix="$"),
                            font=dict(size=FONT_SIZES["small"], color=COLORS["text"]))
     fig.add_vline(x=0, line=dict(color=COLORS["reference"], width=1))
     apply_institutional_layout(fig, height=max(260, 60 + 44 * len(y)), xaxis_title="Minimum liquidity (USD M)")
     fig.update_layout(showlegend=False, hovermode="closest", margin=dict(l=8, r=VALUE_COLUMN_PX - 16, t=12))
-    fig.update_xaxes(showgrid=True, gridcolor=COLORS["grid"], showline=False)
+    fig.update_xaxes(showgrid=True, gridcolor=COLORS["grid"], showline=False, tickformat=MONEY_TICKS)
     fig.update_yaxes(autorange="reversed", automargin=True, showgrid=False, ticks="",
                      tickfont=dict(size=FONT_SIZES["small"], color=COLORS["text_secondary"]))
     _bridge_range(fig, x)
@@ -167,7 +169,7 @@ def build_exposure_chart(table: pd.DataFrame) -> go.Figure:
                          marker_color=COLORS["neutral_fill"], hovertemplate="%{y}: %{x:,.2f} USD M<extra>Insured</extra>"))
     apply_institutional_layout(fig, height=max(240, 90 + 34 * len(t)), xaxis_title="Exposure (USD M)")
     fig.update_layout(barmode="stack", hovermode="closest", margin=dict(l=8, t=36))
-    fig.update_xaxes(showgrid=True, gridcolor=COLORS["grid"], showline=False)
+    fig.update_xaxes(showgrid=True, gridcolor=COLORS["grid"], showline=False, tickformat=MONEY_TICKS)
     fig.update_yaxes(automargin=True, showgrid=False, ticks="")
     return fig
 
@@ -192,6 +194,8 @@ def build_pareto_frontier_chart(df: pd.DataFrame) -> go.Figure:
                            "%{y:,.2f} USD M<br>Short of cash %{customdata[1]:.1%}<br>%{customdata[2]}<extra></extra>")))
     apply_institutional_layout(fig, height=380, xaxis_title="Economic downside: 5% quantile loss (USD M)",
                                yaxis_title="Funding need, 95th percentile (USD M)")
+    fig.update_xaxes(tickformat=MONEY_TICKS)
+    fig.update_yaxes(tickformat=MONEY_TICKS)
     fig.update_layout(hovermode="closest")
     return fig
 

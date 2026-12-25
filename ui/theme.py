@@ -562,6 +562,8 @@ details.note summary::-webkit-details-marker {{ display: none; }}
 .section-head {{ margin: 0 0 {s["l"]}px 0; }}
 /* The help icon of a heading sits beside it, not at the far edge of the page. */
 [data-testid="stMarkdown"]:has(.step-head, .section-head) {{ width: fit-content !important; max-width: 100%; }}
+[data-testid="stMarkdown"]:has(.step-head, .section-head) > div {{ align-items: flex-end; }}
+[data-testid="stMarkdown"]:has(.step-head, .section-head) > div > label {{ height: 21px; margin-bottom: 2px; }}
 .section-head .title {{ font-size: {f["title"]}px; font-weight: 600; color: {c["text"]}; line-height: 1.35;
   letter-spacing: -0.015em; }}
 .section-head .sub {{ font-size: {f["body"]}px; color: {c["muted"]}; margin-top: 2px; line-height: 1.5; max-width: 92ch; }}

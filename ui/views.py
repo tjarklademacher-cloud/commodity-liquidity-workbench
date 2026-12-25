@@ -155,6 +155,18 @@ def smallest_covering_both(plan: ContingencyPlan) -> tuple[str, str]:
     return fmt_millions(best.size_covering_both_usd), best.label
 
 
+def fix_sentence(plan: ContingencyPlan) -> str:
+    """The answer to "What fixes it?": what the gap takes, and the one action that also covers every single day."""
+    if not plan.daily_peak_usd or plan.daily_peak_usd <= 0:
+        return f"The gap to close is {fmt_millions(plan.shortfall)}; each action is sized to close it on its own."
+    gap = (f"Closing the gap takes {fmt_millions(plan.shortfall)} if everything settles at once"
+           if plan.shortfall > 0 else "There is no gap if everything settles at once")
+    size, label = smallest_covering_both(plan)
+    if size == "None":
+        return f"{gap}. No single action also covers the largest unfunded day; combine several."
+    return f"{gap}. The smallest single action that also covers every day is {size}: {label[0].lower()}{label[1:]}."
+
+
 def _in_use(v: View) -> str:
     return "" if v.advanced else " Used when the model is Detailed."
 
@@ -260,12 +272,10 @@ def comparison_panel(v: View) -> None:
                      "Baseline, active scenario and a saved alternative, computed with the same engine and "
                      f"conventions ({MODEL_LABELS[v.model_mode].lower()} model).")
         render_comparison(v.comparison)
-        b1, b2, _ = st.columns([1, 1, 1.6])
-        with b1:
-            st.button("Save active as alternative", on_click=save_active_as_alternative, width="stretch",
+        with st.container(horizontal=True, gap="small"):
+            st.button("Save active as alternative", on_click=save_active_as_alternative, width="content",
                       key="save_alt_btn")
-        with b2:
-            st.button("Reset alternative", on_click=clear_alternative, width="stretch",
+            st.button("Reset alternative", on_click=clear_alternative, width="content",
                       key="clear_alt_btn", disabled=v.compare_alt is None,
                       help="Set the alternative back to the worst parallel shock in the sweep.")
 
@@ -322,8 +332,9 @@ def view_overview(v: View, change: float | None = None) -> None:
 
     plan = v.active_plan
     if not nothing_to_fix(plan):
-        step_head(3, "What fixes it?", "The three best single actions, checked against the gap if everything settles at "
-                                       "once and against the largest unfunded day" + (" (standard model)." if v.advanced else "."))
+        step_head(3, "What fixes it?", fix_sentence(plan) + (" Standard model." if v.advanced else ""),
+                  "The three best single actions. Static gap: the gap if everything settles at once. Daily peak: the "
+                  "largest unfunded day when the same scenario runs day by day.")
         render_action_list(plan.actions[:3], plan.daily_draw_delay_days)
     else:
         step_head(3, "What fixes it?", NOTHING_TO_FIX)
@@ -547,7 +558,7 @@ def view_hedging(v: View) -> None:
     with col_tab:
         with panel("hedge_objectives"):
             section_head("Objectives by hedge ratio",
-                         f"Margin need at +20%; basis exposure = hedged notional x {frontier.basis_shock_pct:.0%} "
+                         f"Margin need at +20%; basis exposure = hedged notional × {frontier.basis_shock_pct:.0%} "
                          "(illustrative basis move).")
             obj = pd.DataFrame({
                 "ratio": frontier.ratios, "worst": frontier.min_buffer, "crash": frontier.crash_value_loss,
@@ -916,7 +927,7 @@ def view_replays(v: View) -> None:
                 ]
             )
             chart(build_replay_chart(v.replay, v.terms), "chart_replay", "Replay of today's book",
-                  "Stressed buffer = cash + headroom + 5-day net variation margin - deficiency cure.")
+                  "Stressed buffer = cash + headroom + 5-day net variation margin − deficiency cure.")
             with st.expander("Daily replay table"):
                 rf = v.replay.frame.reset_index()
                 show_table(rf.assign(date=rf["date"].dt.date), [
