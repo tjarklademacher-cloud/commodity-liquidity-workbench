@@ -246,8 +246,8 @@ def build_volatility_history_chart(vol_df: pd.DataFrame, specs: Mapping[str, Com
                           **where)
     apply_institutional_layout(fig, height=390)
     _left_titles(fig, len(names))
-    fig.update_layout(showlegend=False, margin=dict(t=24, b=28))
-    fig.update_xaxes(nticks=4)
+    fig.update_layout(showlegend=False, margin=dict(t=24, b=40))
+    fig.update_xaxes(nticks=4, tickformat="%b\n%Y")
     fig.update_yaxes(ticksuffix="%", rangemode="tozero", nticks=4)
     return fig
 
@@ -863,10 +863,10 @@ def build_pareto_chart(res: HedgeFrontierResult) -> go.Figure:
     x = [v / money_divisor() for v in res.crash_value_loss]
     y = [v / money_divisor() for v in res.min_buffer]
     labels = [f"{r:.0%}" for r in res.ratios]
-    # Label every tenth percentage point only (hover names every ratio): adjacent ratios sit a few pixels apart.
+    # Label every quarter only (hover names every ratio): closer labels run into each other on a phone.
     # The two branches form an inverted V; labels go to the outer side of the dominated branch and the inner side
     # of the efficient one, away from the line and the y axis.
-    shown = [abs(r * 10 - round(r * 10)) < 1e-9 for r in res.ratios]
+    shown = [abs(r * 4 - round(r * 4)) < 1e-9 for r in res.ratios]
     eff = res.pareto_efficient
     fig = go.Figure()
     for efficient, name, pos, color, marker, mode in (
@@ -899,7 +899,7 @@ def build_ledger_chart(df: pd.DataFrame, terms: FacilityTerms) -> go.Figure:
     d = df["day"]
     u = money_divisor()
     fig = make_subplots(rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.09, row_heights=[0.36, 0.36, 0.28],
-                        subplot_titles=("Cash, available liquidity and unpaid obligations (USD M)",
+                        subplot_titles=("Cash and unpaid obligations (USD M)",
                                         "Daily cash flows (USD M, + = in)",
                                         "Revolver and margin line drawn (USD M)"))
     fig.add_trace(go.Scatter(x=d, y=df["available_liquidity"] / u, name="Available liquidity",
@@ -931,8 +931,8 @@ def build_ledger_chart(df: pd.DataFrame, terms: FacilityTerms) -> go.Figure:
                              hovertemplate="Day %{x}: margin line %{y:$,.2f}M<extra></extra>"), row=3, col=1)
     apply_institutional_layout(fig, height=720)
     _left_titles(fig, 3)
-    fig.update_layout(barmode="relative", hovermode="x unified", margin=dict(t=28, b=110),
-                      legend=dict(orientation="h", y=-0.09, yanchor="top", x=0.0, xanchor="left"))
+    fig.update_layout(barmode="relative", hovermode="x unified", margin=dict(t=28, b=120),
+                      legend=dict(orientation="h", y=-0.12, yanchor="top", x=0.0, xanchor="left"))
     fig.update_xaxes(title=dict(text="Business day", font=dict(size=FONT_SIZES["small"], color=COLORS["muted"])), row=3, col=1)
     fig.update_yaxes(tickformat=MONEY_TICKS)
     return fig

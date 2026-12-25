@@ -112,7 +112,7 @@ def build_survival_chart(survival: Sequence[float], cash_only: Sequence[float] |
                                name="Still has liquidity"))
     if cash_only is not None:
         fig.add_scatter(x=days, y=[100.0, *[s * 100 for s in cash_only]], mode="lines", line_shape="hv",
-                        name="Cash never below the minimum", line=dict(color=COLORS["muted"], width=2, dash="dot"),
+                        name="No cash timing gap", line=dict(color=COLORS["muted"], width=2, dash="dot"),
                         hovertemplate="Day %{x}: %{y:.2f}% of paths never short of cash<extra></extra>")
     apply_institutional_layout(fig, height=320, yaxis_title="Share of paths (%)", xaxis_title="Business day")
     fig.update_layout(showlegend=cash_only is not None)

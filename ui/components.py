@@ -130,15 +130,15 @@ def render_header(data_status: tuple[str, str]) -> None:
         "</div>", unsafe_allow_html=True)
 
 
-def render_scenario_state(slot: Any, regime: Any, scenario: str, net_buffer: float | None = None) -> None:
+def render_scenario_state(slot: Any, regime: Any, scenario: str, short: str, net_buffer: float | None = None) -> None:
     """State of the active scenario, at the end of the scenario bar: the only place that names it on a page.
 
     Overview prints the buffer as its headline; every other section passes `net_buffer` to carry it here.
     """
     color, _ = STATUS[regime_status(regime)]
     figure = f'<span class="num">{fmt_signed_millions(net_buffer)}</span>' if net_buffer is not None else ""
-    note = f"Net liquidity buffer, {scenario}" if net_buffer is not None else scenario
-    slot.markdown(f'<div class="summary-strip" role="status" title="{html.escape(note)}"><div class="state" '
+    note = f"Net liquidity buffer, {short}" if net_buffer is not None else short
+    slot.markdown(f'<div class="summary-strip" role="status" title="{html.escape(scenario)}"><div class="state" '
                   f'style="color:{color};">{figure}<span class="dot" style="background:{color};"></span>'
                   f'{html.escape(regime_label(regime))}</div><div class="k">{html.escape(note)}</div></div>',
                   unsafe_allow_html=True)
@@ -152,6 +152,15 @@ def render_footer(meta: Sequence[tuple[str, str]]) -> None:
 
 
 MAX_FIGURES = 4
+
+
+def _folded_figure_html(card: dict[str, Any]) -> str:
+    """The same figure as a row under "More figures". A state keeps its colour and its name there."""
+    color = STATUS[card["status"]][0] if card.get("status") and card.get("status_text") else ""
+    flag = f'<span style="color:{color};font-weight:600;">{html.escape(card["status_text"])}.</span> ' if color else ""
+    tint = f' style="color:{color};"' if color else ""
+    return (f'<div class="audit-row"><span class="k">{html.escape(card["label"])}<small>{flag}{card.get("context") or ""}'
+            f'</small></span><span class="v"{tint}>{html.escape(card["value"])}</span></div>')
 
 
 def _figure_html(card: dict[str, Any]) -> str:
@@ -244,9 +253,7 @@ def render_kpi_row(cards: Sequence[dict[str, Any]]) -> None:
     body = "".join(_figure_html(c) for c in shown)
     more = ""
     if rest:
-        rows = "".join(
-            f'<div class="audit-row"><span class="k">{html.escape(c["label"])}<small>{c.get("context") or ""}</small></span>'
-            f'<span class="v">{html.escape(c["value"])}</span></div>' for c in rest)
+        rows = "".join(_folded_figure_html(c) for c in rest)
         more = f'<details class="more"><summary>More figures</summary>{rows}</details>'
     st.markdown(f'<div class="figures"><div class="figure-row n{len(shown)}">{body}</div>{more}</div>',
                 unsafe_allow_html=True)

@@ -195,3 +195,15 @@ def test_wide_tables_keep_extra_columns_behind_show_details(app):
     assert any("Loss given default" in list(d.value.columns) for d in app.dataframe)
     headers = [h for cols in before for h in cols]
     assert all("_" not in h for h in headers) and all(h[0].isupper() for h in headers)
+
+
+def test_closed_popover_never_changes_the_shocks():
+    """The browser builds the popover's sliders on opening and takes their value from the last run. A run that does not
+    send the value lets them start at -30% and report that as the user's choice."""
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    for leaf in ("Stress sweep", "Overview"):
+        open_tab(at, leaf)
+        for t in ("GC=F", "SB=F"):
+            slider = at.slider(key=f"shock_{t}")
+            assert slider.value == 14 and slider.proto.set_value and list(slider.proto.value) == [14]
+        assert at.checkbox(key="override_enabled").proto.set_value

@@ -1,7 +1,8 @@
 """Session state that must survive closed tabs.
 
 Only the open tab is drawn. Streamlit forgets the state of every widget that is not drawn, so two things are kept
-here: plain widget values (assigned again at the start of each run) and the edits of the data editors (folded into their canonical frames once their tab is closed).
+here: plain widget values (assigned again at the start of each run) and the edits of the data editors (folded into
+their canonical frames once their tab is closed).
 """
 
 from __future__ import annotations

@@ -97,6 +97,8 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python
   vanish: `commit_edits_of_closed_tabs()` folds edits into the frames and `keep_widget_values` keeps widget state.
   New widgets outside the sidebar and scenario bar need an entry in a `*_DEFAULTS` dict. Tests open a tab with
   `tests/ui_helpers.open_tab`.
+- A popover's widgets are built in the browser only when it opens and take their value from the last run. Keep their keys out
+  of `ALWAYS_DRAWN` while it is closed (`SHOCK_KEYS` in `ui/controls.py`), or sliders open at their minimum and report it.
 - Buttons in the settings drawer use `on_click=_request`; never set widget state from inside the dialog. A fragment calls
   `set_display_currency(v.currency)` first, and buttons that switch tabs stay outside fragments.
 - No `persist_state="page"`. In `AppTest`, never `.set_value()` on `data_editor`; set

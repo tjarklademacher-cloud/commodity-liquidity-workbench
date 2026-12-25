@@ -268,6 +268,11 @@ class View:
         return f"Parallel {fmt_shock(self.parallel_shock)}"
 
     @property
+    def scenario_short(self) -> str:
+        """For the scenario bar, where six shocks do not fit; the full list is its tooltip."""
+        return "Per commodity shocks" if self.is_custom else self.scenario
+
+    @property
     def active_point(self) -> tuple[float, float] | None:
         """Position of the scenario on the metals and softs grid, if it lies on it."""
         if not self.is_custom:

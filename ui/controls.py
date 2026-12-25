@@ -86,7 +86,11 @@ KEPT_DEFAULTS: dict[str, object] = {**WIDGET_DEFAULTS, **ADVANCED_WIDGET_DEFAULT
 ALWAYS_DRAWN = frozenset({
     "facility_limit_m", "drawn_revolver_m", "unrestricted_cash_m", "baseline_im_m", "cap_tier", "im_trigger_pct",
     "im_addon_pct", "margin_line_m", "dilution_pct", "revolver_rate_pct", "carry_rate_pct", "carry_days",
-    "parallel_shock", "preset_name", "override_enabled", *(f"shock_{t}" for t in REQUIRED_TICKERS)})
+    "parallel_shock", "preset_name"})
+# These live in a popover, which the browser builds only when it is opened. Unless the value is assigned again in the run
+# before, the new sliders start at their minimum and report it back as the user's choice.
+SHOCK_POPOVER = "per_commodity_open"
+SHOCK_KEYS = frozenset({"override_enabled", *(f"shock_{t}" for t in REQUIRED_TICKERS)})
 
 
 def init_session_state() -> None:
@@ -96,7 +100,8 @@ def init_session_state() -> None:
         ss["inventory_df"] = default_inventory_df()
     if "receivables_df" not in ss:
         ss["receivables_df"] = default_receivables_df()
-    keep_widget_values(KEPT_DEFAULTS, ALWAYS_DRAWN)
+    # While the popover is open its sliders are on screen and left alone like the others.
+    keep_widget_values(KEPT_DEFAULTS, ALWAYS_DRAWN | (SHOCK_KEYS if ss.get(SHOCK_POPOVER) else frozenset()))
     init_advanced_state(ss)
     init_treasury_state()
 
@@ -248,7 +253,7 @@ def scenario_bar() -> tuple[float, dict[str, float] | None, "st.delta_generator.
             st.selectbox("Scenario preset", PRESET_NAMES, index=None, key="preset_name", on_change=apply_preset,
                          placeholder="Preset", label_visibility="collapsed")
         with c_each:
-            with st.popover("Per commodity", width="stretch"):
+            with st.popover("Per commodity", width="stretch", key=SHOCK_POPOVER, on_change="rerun"):
                 override = st.checkbox("Set shocks per commodity", key="override_enabled",
                                        on_change=_on_commodity_move)
                 for t in REQUIRED_TICKERS:

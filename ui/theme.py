@@ -357,19 +357,19 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 @media (max-width: 640px) {{ [class*="st-key-chart_heatmap"] .heatmap-label {{ display: none; }} }}
 
 /* Expanders: a line of text between two rules. */
-[data-testid="stExpander"] details {{ border: none; border-radius: 0; background: none; box-shadow: none;
+[data-testid="stExpander"] > details {{ border: none; border-radius: 0; background: none; box-shadow: none;
   border-top: 1px solid {c["border"]}; border-bottom: 1px solid {c["border"]}; }}
 [data-testid="stLayoutWrapper"]:has(> [data-testid="stExpander"]) + [data-testid="stLayoutWrapper"]:has(> [data-testid="stExpander"]) {{
   margin-top: calc(-1rem - 1px); }}
-[data-testid="stExpander"] summary {{ font-size: {f["body"]}px; font-weight: 500; color: {c["text_secondary"]};
+[data-testid="stExpander"] > details > summary {{ font-size: {f["body"]}px; font-weight: 500; color: {c["text_secondary"]};
   padding: 10px 0; background: none; transition: color {m["hover"]}ms {EASE}; }}
-[data-testid="stExpander"] summary:hover {{ color: {c["accent_text"]}; background: none; }}
+[data-testid="stExpander"] > details > summary:hover {{ color: {c["accent_text"]}; background: none; }}
 [data-testid="stExpander"] [data-testid="stExpanderDetails"] {{ padding-left: 0; padding-right: 0; }}
-[data-testid="stSidebar"] [data-testid="stExpander"] details {{ border-bottom: none; }}
+[data-testid="stSidebar"] [data-testid="stExpander"] > details {{ border-bottom: none; }}
 /* Settings that belong to the results below them: only a small line of text while closed. */
-[class*="st-key-quiet_"] [data-testid="stExpander"] details {{ border: none; }}
-[class*="st-key-quiet_"] [data-testid="stExpander"] summary {{ padding: 0; }}
-[class*="st-key-quiet_"] [data-testid="stExpander"] summary p {{ font-size: {f["small"]}px; }}
+[class*="st-key-quiet_"] [data-testid="stExpander"] > details {{ border: none; }}
+[class*="st-key-quiet_"] [data-testid="stExpander"] > details > summary {{ padding: 0; }}
+[class*="st-key-quiet_"] [data-testid="stExpander"] > details > summary p {{ font-size: {f["small"]}px; }}
 [class*="st-key-quiet_"] [data-testid="stExpanderDetails"] {{ padding-top: {s["l"]}px; border-bottom: 1px solid {c["border"]}; }}
 
 /* Buttons: flat, a grey fill on hover. */
@@ -407,6 +407,8 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 }}
 [data-testid="stRadio"] label:hover, [data-testid="stCheckbox"] label:hover {{ opacity: 0.8; }}
 
+[data-testid="stMain"] [data-testid="stNumberInputContainer"], [data-testid="stMain"] [data-testid="stNumberInputContainer"] input,
+[data-testid="stMain"] [data-testid="stNumberInputContainer"] button {{ background-color: {c["surface"]}; }}
 [data-testid="stMain"] [data-baseweb="select"] > div, [data-testid="stMain"] [data-testid="stSelectbox"] [data-rac] {{
   background: {c["surface"]}; }}
 
@@ -414,6 +416,10 @@ html, body, [data-testid="stApp"] {{ -webkit-font-smoothing: antialiased; -moz-o
 .st-key-hint {{ flex-wrap: nowrap !important; }}
 .st-key-hint > [data-testid="stElementContainer"]:first-child {{ flex: 0 1 auto; min-width: 0; width: auto !important; }}
 .st-key-hint [data-testid="stMarkdown"] {{ width: auto !important; }}
+
+/* Long switch labels wrap in a narrow column, and formulas are as readable as the text around them. */
+[data-testid="stCheckbox"] label, [data-testid="stCheckbox"] p {{ white-space: normal; overflow: visible; }}
+[data-testid="stMain"] code {{ font-size: {f["small"]}px !important; }}
 
 /* Tables and alerts are flat; popovers float. */
 [data-testid="stDataFrame"], [data-testid="stTable"] {{ border-radius: {r["control"]}px; overflow: hidden; }}
@@ -586,7 +592,8 @@ details.note summary::-webkit-details-marker {{ display: none; }}
 .actions summary {{ list-style: none; cursor: pointer; padding: 10px 0; color: {c["text"]}; }}
 .actions summary::-webkit-details-marker {{ display: none; }}
 .actions summary:hover .name {{ color: {c["accent_text"]}; }}
-.actions summary .arrow {{ color: {c["muted"]}; transition: transform {m["hover"]}ms {EASE}; display: inline-block; }}
+.actions summary .arrow {{ line-height: 1; align-self: center; color: {c["muted"]}; transition: transform {m["hover"]}ms {EASE}; display: inline-block;
+  width: 10px; text-align: center; }}
 .actions details[open] summary .arrow {{ transform: rotate(90deg); }}
 .actions summary .name, .actions summary .amount {{ font-weight: 600; }}
 .actions .check {{ font-weight: 500; }}

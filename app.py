@@ -93,7 +93,7 @@ def main() -> None:
     # headline belongs to Overview; in the others the scenario bar carries it, so their content starts near the top.
     tab_overview, sec_collateral, sec_stress, sec_treasury, sec_plan = st.tabs(
         ["Overview", "Collateral", "Stress", "Treasury", "Plan"], key="tabs_main", on_change="rerun")
-    render_scenario_state(state_slot, view.active_regime, view.scenario,
+    render_scenario_state(state_slot, view.active_regime, view.scenario, view.scenario_short,
                           None if tab_overview.open else view.active_nlb)
     if tab_overview.open:
         with tab_overview:

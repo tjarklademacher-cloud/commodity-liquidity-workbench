@@ -114,6 +114,13 @@ def panel(key: str):
     return st.container(key=f"panel_{key}", height="stretch")
 
 
+NOTHING_TO_FIX = "Nothing to fix: this scenario leaves no static gap and no unfunded day."
+
+
+def nothing_to_fix(plan) -> bool:
+    return plan.shortfall <= 0 and (plan.daily_peak_usd or 0.0) <= 0
+
+
 def quiet_settings(key: str, label: str):
     """Settings of the results below them, shown as one small line of text until opened."""
     return st.container(key=f"quiet_{key}").expander(label)
@@ -314,13 +321,12 @@ def view_overview(v: View, change: float | None = None) -> None:
     chart(build_buffer_profile_chart(v.view_sweep, None if v.is_custom else v.parallel_shock), "chart_profile")
 
     plan = v.active_plan
-    static_gap, daily_gap = plan.shortfall > 0, (plan.daily_peak_usd or 0.0) > 0
-    if static_gap or daily_gap:
+    if not nothing_to_fix(plan):
         step_head(3, "What fixes it?", "The three best single actions, checked against the gap if everything settles at "
                                        "once and against the largest unfunded day" + (" (standard model)." if v.advanced else "."))
         render_action_list(plan.actions[:3], plan.daily_draw_delay_days)
     else:
-        step_head(3, "What fixes it?", "Nothing to fix: this scenario leaves no static gap and no unfunded day.")
+        step_head(3, "What fixes it?", NOTHING_TO_FIX)
     st.button("Open the funding plan", key="goto_plan", on_click=_open_tab, type="tertiary",
               args=("Plan", "tabs_plan", "Funding plan"), icon=":material/arrow_forward:", icon_position="right")
 
@@ -605,11 +611,15 @@ def view_funding_plan(v: View) -> None:
         ]
     )
     with panel("cfp_actions"):
-        section_head("Remedial actions, ranked",
-                     "Actions that pass both checks come first; the amount closes the static gap. The static gap: does "
-                     "this size bring the net liquidity buffer of the scenario back to zero? The daily peak: replayed "
-                     "day by day, is any day still unfunded?")
-        render_action_list(v.plan.actions, v.plan.daily_draw_delay_days)
+        if nothing_to_fix(v.plan):
+            section_head("Remedial actions", NOTHING_TO_FIX)
+        else:
+            section_head(
+                "Remedial actions, ranked",
+                "Actions that pass both checks come first; the amount closes the static gap. The static gap: does this size "
+                "bring the net liquidity buffer of the scenario back to zero? The daily peak: replayed day by day, is any "
+                "day still unfunded?")
+            render_action_list(v.plan.actions, v.plan.daily_draw_delay_days)
     col_trig, col_rev = st.columns(2, gap="medium")
     with col_trig:
         with panel("cfp_triggers"):

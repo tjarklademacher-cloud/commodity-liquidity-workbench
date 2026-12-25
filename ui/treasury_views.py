@@ -210,7 +210,7 @@ def render_treasury_tab(inputs: tuple[str, str, str, str], positions: Sequence[I
          "context": f"Undrawn revolver {fmt_millions(run.ledger['revolver_undrawn'][0, 0])}; drawn "
                     f"{fmt_millions(run.ledger['revolver_drawn'][0, 0])}"},
         {"label": "Economic P&L over horizon", "value": fmt_signed_millions(d["economic_pnl"]),
-         "context": "Inventory + futures + trade margin - costs - credit losses"},
+         "context": "Inventory + futures + trade margin − costs − credit losses"},
         {"label": "Peak cumulative VM paid", "value": fmt_millions(d["peak_cum_vm_paid"]),
          "context": f"Peak initial margin posted {fmt_millions(d['peak_im'])}"},
         {"label": "Peak revolver utilization", "value": fmt_pct(d["peak_utilization"], 1),
