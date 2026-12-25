@@ -872,7 +872,7 @@ def view_replays(v: View) -> None:
         except Exception as exc:  # noqa: BLE001 - network or data failure must not break the page
             crisis = None
             logging.getLogger("workbench.data").warning("Episode prices failed: %s", exc)
-            st.info(f"Historical prices for this episode could not be loaded. "
+            st.info("Historical prices for this episode could not be loaded. "
                     "This replay needs internet access to Yahoo Finance; the other views are unaffected.")
         if crisis is not None:
             missing = [COMMODITY_SPECS[t].name for t in crisis.missing_tickers]
