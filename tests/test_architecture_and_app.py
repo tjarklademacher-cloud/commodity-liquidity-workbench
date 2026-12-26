@@ -373,6 +373,8 @@ def test_overview_has_one_headline_and_labelled_probabilities(app):
     for vague in ("Probability of a breach", "P(critical squeeze)", "P(breach)", "LaR 95%", "Sufficient alone"):
         assert vague not in text, vague
     assert "Static gap: " in text and "Daily peak: " in text and "Short by $4.64M" in text
+    assert "Needs $9.61M" in text and "No size is enough" in text
+    assert "0.00% end out of cash" in text
 
 
 def _tab_ids(at):

@@ -600,6 +600,7 @@ details.note summary::-webkit-details-marker {{ display: none; }}
 .actions summary .name, .actions summary .amount {{ font-weight: 600; }}
 .actions .check {{ font-weight: 500; }}
 .actions .check .what {{ display: none; }}
+.actions .need {{ display: block; font-size: {f["small"]}px; font-weight: 400; color: {c["text_secondary"]}; }}
 .actions .body {{ padding: 0 0 12px 40px; color: {c["text_secondary"]}; line-height: 1.5; max-width: 86ch; }}
 .actions .body div + div {{ color: {c["muted"]}; margin-top: 4px; }}
 @container (max-width: 680px) {{
