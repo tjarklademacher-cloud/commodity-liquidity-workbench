@@ -205,7 +205,7 @@ def headline_cards(v: View) -> None:
             "label": f"5th percentile buffer · {v.mc.horizon_days}-day",
             "value": fmt_signed_millions(v.mc.p05_net_buffer),
             "context": f"From today's prices, 95% of {v.mc.n_sims:,} paths end above this. "
-                       f"{fmt_pct(v.mc.prob_critical, 1)} end out of cash",
+                       f"{fmt_pct(v.mc.prob_critical, 2)} end out of cash",
             "status": "breach" if v.mc.p05_net_buffer < 0 else None, "status_text": "Below zero",
         }
     render_kpi_row([
@@ -334,7 +334,7 @@ def view_overview(v: View, change: float | None = None) -> None:
     if not nothing_to_fix(plan):
         step_head(3, "What fixes it?", fix_sentence(plan) + (" Standard model." if v.advanced else ""),
                   "The three best single actions. Static gap: the gap if everything settles at once. Daily peak: the "
-                  "largest unfunded day when the same scenario runs day by day.")
+                  "largest unfunded day when the same scenario runs day by day. Needs: the size that covers both.")
         render_action_list(plan.actions[:3], plan.daily_draw_delay_days)
     else:
         step_head(3, "What fixes it?", NOTHING_TO_FIX)
@@ -629,7 +629,7 @@ def view_funding_plan(v: View) -> None:
                 "Remedial actions, ranked",
                 "Actions that pass both checks come first; the amount closes the static gap. The static gap: does this size "
                 "bring the net liquidity buffer of the scenario back to zero? The daily peak: replayed day by day, is any "
-                "day still unfunded?")
+                "day still unfunded? Needs: the size that covers both.")
             render_action_list(v.plan.actions, v.plan.daily_draw_delay_days)
     col_trig, col_rev = st.columns(2, gap="medium")
     with col_trig:

@@ -462,6 +462,15 @@ def action_checks(action: Any) -> tuple[tuple[str, str], tuple[str, str] | None]
     return static, (f"Short by {fmt_millions(action.daily_gap_left_usd)}", "caution")
 
 
+def action_need_text(action: Any) -> str:
+    """Short form of `action_both_text` for the row itself, so a size that is too small is not read as the answer."""
+    if action.covers_daily is None or action.covers_daily:
+        return ""
+    if action.size_covering_both_usd is None:
+        return "No size is enough"
+    return f"Needs {fmt_millions(action.size_covering_both_usd)}"
+
+
 def action_both_text(action: Any, draw_delay_days: int | None) -> str:
     """What it takes for this action alone to pass both checks."""
     if action.covers_daily is None or action.covers_daily:
@@ -480,10 +489,12 @@ def render_action_list(actions: Sequence[Any], draw_delay_days: int | None = Non
     for i, a in enumerate(actions, start=1):
         size = fmt_millions(a.required_usd) if a.required_usd is not None else "No size"
         static, daily = action_checks(a)
+        need = action_need_text(a)
         cells = "".join(
             f'<span class="check"><span class="what">{what}: </span>'
-            f"{_status_badge(*check) if check else 'Not tested'}</span>"
-            for what, check in (("Static gap", static), ("Daily peak", daily)))
+            f"{_status_badge(*check) if check else 'Not tested'}{note}</span>"
+            for what, check, note in (("Static gap", static, ""),
+                                      ("Daily peak", daily, f'<span class="need">{need}</span>' if need else "")))
         both = action_both_text(a, draw_delay_days)
         cap = (f" Can contribute up to {fmt_millions(a.capacity_usd)}." if a.capacity_usd is not None
                and not a.feasible else "")
